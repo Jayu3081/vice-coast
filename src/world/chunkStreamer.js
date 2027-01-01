@@ -23,30 +23,31 @@ import {
 // Build a single sculpted palm frond cluster geometry for lush tropical silhouettes
 function createPalmCrownGeometry() {
   const positions = [];
-  const normals = [];
-  const frondCount = 9;
+  const uvs = [];
+  const frondCount = 13;
   const segs = 5;
 
   for (let f = 0; f < frondCount; f++) {
-    const yaw = (f / frondCount) * Math.PI * 2 + (f % 2) * 0.14;
+    const yaw = (f / frondCount) * Math.PI * 2 + (f % 2) * 0.12;
     const cosY = Math.cos(yaw);
     const sinY = Math.sin(yaw);
-    const droop = f % 3 === 0 ? 0.85 : f % 3 === 1 ? 1.25 : 1.55;
-    const len = 3.9 + (f % 2) * 0.65;
+    const layer = f % 3;
+    const droop = layer === 0 ? 0.58 : layer === 1 ? 1.15 : 1.7;
+    const len = layer === 0 ? 4.2 : layer === 1 ? 5.1 : 4.5;
 
     for (let s = 0; s < segs; s++) {
       const t0 = s / segs;
       const t1 = (s + 1) / segs;
       const r0 = t0 * len;
       const r1 = t1 * len;
-      const y0 = Math.sin(t0 * Math.PI * 0.78) * (1.5 - droop * 0.45) - t0 * t0 * droop * 1.45;
-      const y1 = Math.sin(t1 * Math.PI * 0.78) * (1.5 - droop * 0.45) - t1 * t1 * droop * 1.45;
-      const w0 = Math.sin(Math.pow(t0, 0.7) * Math.PI) * 0.92 + 0.04;
-      const w1 = Math.sin(Math.pow(t1, 0.7) * Math.PI) * 0.92 + 0.02;
+      const y0 = Math.sin(t0 * Math.PI * 0.78) * (1.85 - droop * 0.45) - t0 * t0 * droop * 1.48;
+      const y1 = Math.sin(t1 * Math.PI * 0.78) * (1.85 - droop * 0.45) - t1 * t1 * droop * 1.48;
+      const w0 = 1.25;
+      const w1 = 1.25;
 
       const toWorld = (rad, side, y) => [
         rad * cosY - side * sinY,
-        y - Math.abs(side) * 0.18,
+        y - Math.abs(side) * 0.16,
         rad * sinY + side * cosY,
       ];
 
@@ -55,15 +56,13 @@ function createPalmCrownGeometry() {
       const p1L = toWorld(r1, -w1, y1);
       const p1R = toWorld(r1, w1, y1);
 
-      // Double-sided triangle pair (front face up)
       positions.push(...p0L, ...p0R, ...p1R, ...p0L, ...p1R, ...p1L);
-      const n = [0, 1, 0];
-      normals.push(...n, ...n, ...n, ...n, ...n, ...n);
+      uvs.push(0, t0, 1, t0, 1, t1, 0, t0, 1, t1, 0, t1);
     }
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.computeVertexNormals();
   return geo;
 }
@@ -124,20 +123,26 @@ export class ChunkStreamer {
     this.mats = {
       road: new THREE.MeshStandardMaterial({
         map: textures.roadMap,
+        normalMap: textures.roadNormal,
+        normalScale: new THREE.Vector2(0.10, 0.10),
         roughnessMap: textures.roadRoughness,
-        roughness: 0.78,
-        metalness: 0.08,
-        envMapIntensity: 0.9,
+        roughness: 0.84,
+        metalness: 0.06,
+        envMapIntensity: 0.95,
       }),
       roadPlain: new THREE.MeshStandardMaterial({
         map: textures.roadPlain,
+        normalMap: textures.roadNormal,
+        normalScale: new THREE.Vector2(0.09, 0.09),
         roughnessMap: textures.roadRoughness,
-        roughness: 0.78,
-        metalness: 0.08,
-        envMapIntensity: 0.9,
+        roughness: 0.84,
+        metalness: 0.06,
+        envMapIntensity: 0.95,
       }),
       sidewalk: new THREE.MeshStandardMaterial({
         map: textures.paverMap,
+        normalMap: textures.paverNormal,
+        normalScale: new THREE.Vector2(0.45, 0.45),
         color: 0xe6dfd2,
         roughness: 0.88,
         metalness: 0.02,
@@ -150,20 +155,24 @@ export class ChunkStreamer {
       }),
       glassTower: new THREE.MeshStandardMaterial({
         map: textures.glassMap,
+        normalMap: textures.glassNormal,
+        normalScale: new THREE.Vector2(0.65, 0.65),
         emissiveMap: textures.glassEmissive,
         emissive: 0xffd59c,
         emissiveIntensity: 0.45,
-        roughness: 0.18,
-        metalness: 0.76,
-        envMapIntensity: 1.55,
+        roughness: 0.14,
+        metalness: 0.82,
+        envMapIntensity: 1.75,
       }),
       artDeco: new THREE.MeshStandardMaterial({
         map: textures.decoMap,
+        normalMap: textures.decoNormal,
+        normalScale: new THREE.Vector2(0.7, 0.7),
         emissiveMap: textures.decoEmissive,
         emissive: 0xffc688,
         emissiveIntensity: 0.38,
-        roughness: 0.62,
-        metalness: 0.08,
+        roughness: 0.56,
+        metalness: 0.1,
       }),
       villaWall: new THREE.MeshStandardMaterial({
         color: 0xf6ece0,
@@ -192,8 +201,10 @@ export class ChunkStreamer {
         roughness: 0.92,
       }),
       palmFrond: new THREE.MeshStandardMaterial({
-        color: 0x3b8439,
-        roughness: 0.68,
+        map: textures.palmFrondMap,
+        alphaTest: 0.32,
+        color: 0xd8f0c8,
+        roughness: 0.62,
         side: THREE.DoubleSide,
       }),
       lampPole: new THREE.MeshStandardMaterial({
@@ -703,6 +714,114 @@ export class ChunkStreamer {
     board.position.set(0, 8.85, 0);
     gantry.add(board);
     this.landmarks.add(gantry);
+
+    // 5) Luxury Superyachts & Wooden Marina Piers floating in the Intracoastal Bay!
+    this.yachts = [];
+    const hullMat = new THREE.MeshPhysicalMaterial({
+      color: 0xf6f8fa,
+      roughness: 0.16,
+      metalness: 0.1,
+      clearcoat: 0.9,
+    });
+    const hullAccentMat = new THREE.MeshStandardMaterial({ color: 0x102a46, roughness: 0.25 });
+    const glassYachtMat = new THREE.MeshPhysicalMaterial({
+      color: 0x0a141f,
+      roughness: 0.05,
+      metalness: 0.45,
+      clearcoat: 1.0,
+    });
+    const deckGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xfff0cc,
+      emissive: 0xffc872,
+      emissiveIntensity: 0.9,
+    });
+
+    // Two scenic wooden marina piers extending out from Bayfront Blvd & Ocean Beach
+    const pierSpots = [
+      { x: -305, z: -260, dir: 1 },
+      { x: -305, z: 320, dir: 1 },
+      { x: 305, z: 260, dir: -1 },
+      { x: 305, z: -320, dir: -1 },
+    ];
+    for (const p of pierSpots) {
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(92, 0.7, 7.5), this.mats.wood);
+      pier.position.set(p.x + p.dir * 38, 1.35, p.z);
+      pier.receiveShadow = true;
+      this.landmarks.add(pier);
+
+      // Moor 3 luxury yachts along each pier!
+      for (let i = 0; i < 3; i++) {
+        const yGrp = new THREE.Group();
+        const scale = 0.85 + (i % 2) * 0.35;
+        const hull = new THREE.Mesh(new THREE.BoxGeometry(6.8, 2.2, 24), hullMat);
+        hull.position.y = 0.8;
+        yGrp.add(hull);
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(7.0, 0.45, 22), hullAccentMat);
+        stripe.position.y = 1.45;
+        yGrp.add(stripe);
+        // Sculpted bow wedge
+        const bow = new THREE.Mesh(new THREE.ConeGeometry(4.8, 9.5, 4), hullMat);
+        bow.rotation.x = -Math.PI / 2;
+        bow.rotation.z = Math.PI / 4;
+        bow.scale.set(1.0, 1.0, 0.32);
+        bow.position.set(0, 1.05, -15.5);
+        yGrp.add(bow);
+        // Upper salon + dark glass wrap + flybridge deck
+        const salon = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2.4, 13.5), hullMat);
+        salon.position.set(0, 3.0, 1.0);
+        yGrp.add(salon);
+        const winBand = new THREE.Mesh(new THREE.BoxGeometry(5.8, 1.05, 11.2), glassYachtMat);
+        winBand.position.set(0, 3.1, 0.8);
+        yGrp.add(winBand);
+        const bridge = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.6, 7.2), hullMat);
+        bridge.position.set(0, 4.9, 1.8);
+        yGrp.add(bridge);
+        const glow = new THREE.Mesh(new THREE.BoxGeometry(5.85, 0.25, 13.2), deckGlowMat);
+        glow.position.set(0, 2.0, 1.0);
+        yGrp.add(glow);
+
+        const yx = p.x + p.dir * (18 + i * 28);
+        const yz = p.z + (i % 2 === 0 ? -18 : 18);
+        yGrp.position.set(yx, 0.15, yz);
+        yGrp.rotation.y = p.dir === 1 ? -Math.PI / 2 + 0.1 : Math.PI / 2 - 0.1;
+        yGrp.scale.setScalar(scale);
+        this.landmarks.add(yGrp);
+        this.yachts.push({ mesh: yGrp, phase: i * 1.9 + yx * 0.02 });
+      }
+    }
+
+    // 6) Club Vice Neon Portal near Ocean Drive North
+    const clubArch = new THREE.Group();
+    clubArch.position.set(430, LAND_HEIGHT, -260);
+    const clubMat = new THREE.MeshStandardMaterial({
+      color: 0xff4b8c,
+      emissive: 0xff2a7a,
+      emissiveIntensity: 1.6,
+    });
+    const cyanMat = new THREE.MeshStandardMaterial({
+      color: 0x26f5e4,
+      emissive: 0x16d9c8,
+      emissiveIntensity: 1.6,
+    });
+    for (const sx of [-13.5, 13.5]) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.8, 12, 0.8), clubMat);
+      col.position.set(sx, 6, 0);
+      clubArch.add(col);
+    }
+    const topNeon = new THREE.Mesh(new THREE.BoxGeometry(28, 0.8, 0.8), cyanMat);
+    topNeon.position.set(0, 12, 0);
+    clubArch.add(topNeon);
+    this.landmarks.add(clubArch);
+  }
+
+  animateWaterProps(t) {
+    if (!this.yachts) return;
+    for (let i = 0; i < this.yachts.length; i++) {
+      const y = this.yachts[i];
+      y.mesh.position.y = 0.15 + Math.sin(t * 1.1 + y.phase) * 0.18;
+      y.mesh.rotation.z = Math.sin(t * 0.85 + y.phase) * 0.024;
+      y.mesh.rotation.x = Math.cos(t * 0.72 + y.phase) * 0.015;
+    }
   }
 
   // Persistent low-draw-call HLOD skyline visible across the entire 4x4km bay!
@@ -1254,8 +1373,8 @@ export class ChunkStreamer {
     this.windSpeed = windSpeed;
 
     // Wet tropical rain makes asphalt visibly glossy & reflective!
-    const roadRough = THREE.MathUtils.lerp(0.78, 0.24, wetness);
-    const roadMetal = THREE.MathUtils.lerp(0.08, 0.34, wetness);
+    const roadRough = THREE.MathUtils.lerp(0.84, 0.24, wetness);
+    const roadMetal = THREE.MathUtils.lerp(0.06, 0.32, wetness);
     this.mats.road.roughness = roadRough;
     this.mats.road.metalness = roadMetal;
     this.mats.roadPlain.roughness = roadRough;

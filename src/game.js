@@ -4,14 +4,26 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
-  CAR_PAINTS,
   GRAPHICS_PRESETS,
   SPAWN_POINT,
   TIME_PRESETS,
   WEATHER_PRESETS,
 } from './core/config.js';
+import {
+  formatMoney,
+  NEON_COLORS,
+  PAINT_FINISHES,
+  PlayerProfile,
+  RACE_EVENTS,
+  RIM_FINISHES,
+  SUPERCAR_CATALOG,
+} from './core/catalog.js';
 import { applyTextureAnisotropy, createProceduralTextures } from './core/textures.js';
-import { saveControlMode } from './core/deviceDetect.js';
+import {
+  checkWebGPUSupport,
+  PRESET_ORDER,
+  saveControlMode,
+} from './core/deviceDetect.js';
 import { SkyAndWeather } from './world/skyAndWeather.js';
 import { OceanSystem } from './world/ocean.js';
 import { ChunkStreamer } from './world/chunkStreamer.js';
@@ -21,13 +33,15 @@ import { CarAudio } from './vehicle/audio.js';
 import { ChaseCamera } from './camera/chaseCamera.js';
 import { HudController } from './ui/hud.js';
 import { TouchControls } from './ui/touchControls.js';
+import { RaceManager } from './gameplay/raceManager.js';
+import { PolicePursuitSystem } from './gameplay/policeAI.js';
 
 function nextFrame() {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
-function getEffectivePixelRatio(preset, isMobileModeOrHardware) {
-  const cap = isMobileModeOrHardware ? preset.mobilePixelRatioCap : preset.pixelRatio;
+function getEffectivePixelRatio(pixelRatioVal, isMobileHardware) {
+  const cap = isMobileHardware ? Math.min(pixelRatioVal, 1.5) : pixelRatioVal;
   return Math.min(window.devicePixelRatio || 1, cap);
 }
 
@@ -38,38 +52,44 @@ export async function launchViceCoast({
   onProgress = () => {},
 }) {
   const canvas = document.getElementById('game-canvas');
+  const recommendedPreset = GRAPHICS_PRESETS[preset] ? preset : 'medium';
   let currentMode = mode === 'mobile' ? 'mobile' : 'pc';
-  let currentPresetKey = GRAPHICS_PRESETS[preset] ? preset : 'medium';
+  let currentPresetKey = recommendedPreset;
   let currentTimeKey = 'golden';
   let currentWeatherKey = 'clear';
   let headlightsOn = true;
   let isShowcasing = false;
+  let inGarage = false;
   let appPaused = false;
   let contextLost = false;
 
+  // Mutable active graphics state supporting granular overrides!
+  let gfx = { ...GRAPHICS_PRESETS[currentPresetKey] };
   const isMobileHardware = Boolean(deviceInfo?.isMobileHardware);
+  const webGpuSupported = checkWebGPUSupport();
+  const apiLabel = webGpuSupported ? 'WebGL2 (WebGPU Ready)' : 'WebGL2';
 
-  onProgress(22, 'Initializing WebGL2 renderer...');
+  const profile = new PlayerProfile();
+
+  onProgress(20, 'Initializing WebGL2 renderer...');
   await nextFrame();
 
-  const initialPreset = GRAPHICS_PRESETS[currentPresetKey];
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: initialPreset.antialias,
+    antialias: gfx.antialias,
     powerPreference: 'high-performance',
     preserveDrawingBuffer: false,
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = TIME_PRESETS[currentTimeKey].exposure;
-  renderer.shadowMap.enabled = initialPreset.shadowsEnabled;
+  renderer.shadowMap.enabled = gfx.shadowsEnabled;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(getEffectivePixelRatio(initialPreset, isMobileHardware));
+  renderer.setPixelRatio(getEffectivePixelRatio(gfx.pixelRatio, isMobileHardware));
 
   const maxAniso = renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 8;
 
-  // Handle WebGL context loss/recovery gracefully on mobile Safari/Chrome
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     contextLost = true;
@@ -83,12 +103,11 @@ export async function launchViceCoast({
   const camera = new THREE.PerspectiveCamera(
     56,
     window.innerWidth / window.innerHeight,
-    0.25,
-    initialPreset.farClip
+    0.12,
+    gfx.farClip
   );
   const chaseCam = new ChaseCamera(camera);
 
-  // Subtle UnrealBloom post-processing for HIGH / ULTRA / MAXIMUM (zero cost on LOW / MEDIUM!)
   let composer = null;
   let bloomPass = null;
   function ensureComposer() {
@@ -97,46 +116,43 @@ export async function launchViceCoast({
       composer.addPass(new RenderPass(scene, camera));
       bloomPass = new UnrealBloomPass(
         new THREE.Vector2(window.innerWidth, window.innerHeight),
-        initialPreset.bloomStrength || 0.22,
+        gfx.bloomStrength || 0.22,
         0.38,
         0.92
       );
       composer.addPass(bloomPass);
       composer.addPass(new OutputPass());
     }
-    const p = GRAPHICS_PRESETS[currentPresetKey];
     if (bloomPass) {
-      bloomPass.strength = p.bloomStrength || 0.22;
-      bloomPass.enabled = Boolean(p.bloom);
+      bloomPass.strength = gfx.bloomStrength || 0;
+      bloomPass.enabled = gfx.bloomStrength > 0.01;
     }
-    composer.setPixelRatio(getEffectivePixelRatio(p, isMobileHardware));
+    composer.setPixelRatio(getEffectivePixelRatio(gfx.pixelRatio, isMobileHardware));
     composer.setSize(window.innerWidth, window.innerHeight);
   }
-  if (initialPreset.bloom) {
-    ensureComposer();
-  }
+  if (gfx.bloom) ensureComposer();
 
-  onProgress(38, 'Generating offline PBR textures...');
+  onProgress(36, 'Generating PBR normal & puddle maps...');
   await nextFrame();
-  const textures = createProceduralTextures(Math.min(initialPreset.anisotropy, maxAniso));
+  const textures = createProceduralTextures(Math.min(gfx.anisotropy, maxAniso));
 
-  onProgress(54, 'Building tropical sky, lighting & reflections...');
+  onProgress(52, 'Building atmospheric sky & reflections...');
   await nextFrame();
   const skyWeather = new SkyAndWeather(
     scene,
     renderer,
     TIME_PRESETS[currentTimeKey],
     WEATHER_PRESETS[currentWeatherKey],
-    initialPreset.rainCount
+    gfx.rainCount
   );
 
-  onProgress(68, 'Generating animated ocean shaders...');
+  onProgress(66, 'Generating ocean wave & foam shaders...');
   await nextFrame();
   const ocean = new OceanSystem(
     scene,
     TIME_PRESETS[currentTimeKey],
     WEATHER_PRESETS[currentWeatherKey],
-    initialPreset.oceanSegments
+    gfx.oceanSegments
   );
   ocean.syncLighting(
     TIME_PRESETS[currentTimeKey],
@@ -146,14 +162,9 @@ export async function launchViceCoast({
     skyWeather.fog.density
   );
 
-  onProgress(82, 'Streaming 4×4 KM coastal city & bridges...');
+  onProgress(80, 'Streaming 4×4 KM city, marinas & superyachts...');
   await nextFrame();
-  const streamer = new ChunkStreamer(
-    scene,
-    textures,
-    initialPreset.chunkRadius,
-    initialPreset.palmDensityScale
-  );
+  const streamer = new ChunkStreamer(scene, textures, gfx.chunkRadius, gfx.palmDensityScale);
 
   const physics = new CarPhysics();
   streamer.update(physics.state.x, physics.state.z, true);
@@ -163,18 +174,41 @@ export async function launchViceCoast({
     WEATHER_PRESETS[currentWeatherKey].windSpeed
   );
 
-  onProgress(93, 'Assembling sports car & physics...');
+  onProgress(92, 'Assembling exotic supercar & cockpit...');
   await nextFrame();
-  const carVisual = new SportsCarVisual(textures, CAR_PAINTS[0]);
+  const activeSpec = profile.getActiveCarSpec();
+  const activeCustom = profile.getCarCustom(activeSpec.id);
+  const paintObj = PAINT_FINISHES.find((p) => p.id === activeCustom.paint) || PAINT_FINISHES[0];
+  const rimObj = RIM_FINISHES.find((r) => r.id === activeCustom.rim) || RIM_FINISHES[0];
+  const neonObj = NEON_COLORS.find((n) => n.id === activeCustom.neon) || NEON_COLORS[0];
+
+  const carVisual = new SportsCarVisual(textures, paintObj, activeSpec, rimObj, neonObj);
   scene.add(carVisual.root);
   scene.add(carVisual.smokeGroup);
+  physics.applyVehicleMods(profile.computePhysicsMods(activeSpec.id));
+
   const audio = new CarAudio();
+  audio.setEngineProfile(activeSpec.engine);
+
+  // Underground Racing & Police Pursuit systems
+  const raceManager = new RaceManager(scene);
+  const policeSystem = new PolicePursuitSystem(scene, textures.glowMap);
+
+  function applyActiveVehicleVisuals() {
+    const spec = profile.getActiveCarSpec();
+    const cust = profile.getCarCustom(spec.id);
+    const pObj = PAINT_FINISHES.find((p) => p.id === cust.paint) || PAINT_FINISHES[0];
+    const rObj = RIM_FINISHES.find((r) => r.id === cust.rim) || RIM_FINISHES[0];
+    const nObj = NEON_COLORS.find((n) => n.id === cust.neon) || NEON_COLORS[0];
+    carVisual.rebuildForSpec(spec, pObj, rObj, nObj);
+    physics.applyVehicleMods(profile.computePhysicsMods(spec.id));
+    audio.setEngineProfile(spec.engine);
+  }
 
   function applyWorldAtmosphere(rebuildEnv = false) {
-    const p = GRAPHICS_PRESETS[currentPresetKey];
     const tp = TIME_PRESETS[currentTimeKey];
     const wp = WEATHER_PRESETS[currentWeatherKey];
-    skyWeather.applyPresets(tp, wp, p.fogDensity, p.shadowMapSize, rebuildEnv);
+    skyWeather.applyPresets(tp, wp, gfx.fogDensity, gfx.shadowMapSize, rebuildEnv);
     ocean.syncLighting(tp, wp, skyWeather.sunDir, skyWeather.fog.color, skyWeather.fog.density);
     streamer.syncAtmosphere(tp.nightFactor, wp.wetness, wp.windSpeed);
     if (tp.nightFactor > 0.65 || wp.rainIntensity > 0.4) {
@@ -184,24 +218,66 @@ export async function launchViceCoast({
     }
   }
 
+  function updatePresetWarning() {
+    const curIdx = PRESET_ORDER.indexOf(currentPresetKey);
+    const recIdx = PRESET_ORDER.indexOf(recommendedPreset);
+    hud.setPresetWarning(curIdx > recIdx);
+  }
+
   function setGraphicsPreset(key) {
     if (!GRAPHICS_PRESETS[key]) return;
     currentPresetKey = key;
-    const p = GRAPHICS_PRESETS[key];
-    const pr = getEffectivePixelRatio(p, isMobileHardware);
+    gfx = { ...GRAPHICS_PRESETS[key] };
+    const pr = getEffectivePixelRatio(gfx.pixelRatio, isMobileHardware);
     renderer.setPixelRatio(pr);
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.shadowMap.enabled = p.shadowsEnabled;
-    camera.far = p.farClip;
+    renderer.shadowMap.enabled = gfx.shadowsEnabled;
+    camera.far = gfx.farClip;
     camera.updateProjectionMatrix();
-    applyTextureAnisotropy(textures, p.anisotropy, maxAniso);
-    ocean.setSegments(p.oceanSegments);
-    skyWeather.buildRain(p.rainCount);
-    if (p.bloom) ensureComposer();
-    streamer.setStreamingConfig(p.chunkRadius, p.palmDensityScale);
+    applyTextureAnisotropy(textures, gfx.anisotropy, maxAniso);
+    ocean.setSegments(gfx.oceanSegments);
+    skyWeather.buildRain(gfx.rainCount);
+    if (gfx.bloom) ensureComposer();
+    else if (bloomPass) bloomPass.enabled = false;
+    streamer.setStreamingConfig(gfx.chunkRadius, gfx.palmDensityScale);
     streamer.update(physics.state.x, physics.state.z, true);
     applyWorldAtmosphere(false);
     hud.syncActiveChip('opt-graphics', key);
+    hud.syncGranularUI(gfx);
+    updatePresetWarning();
+  }
+
+  function setGranularSetting(key, value) {
+    if (key === 'anisotropy') {
+      gfx.anisotropy = value;
+      applyTextureAnisotropy(textures, value, maxAniso);
+    } else if (key === 'shadowMapSize') {
+      gfx.shadowsEnabled = value > 0;
+      gfx.shadowMapSize = Math.max(512, value || 512);
+      renderer.shadowMap.enabled = gfx.shadowsEnabled;
+      applyWorldAtmosphere(false);
+    } else if (key === 'envResolution') {
+      gfx.envResolution = value;
+      applyWorldAtmosphere(true);
+    } else if (key === 'chunkRadius') {
+      gfx.chunkRadius = value;
+      streamer.setStreamingConfig(value, gfx.palmDensityScale);
+      streamer.update(physics.state.x, physics.state.z, true);
+    } else if (key === 'pixelRatio') {
+      gfx.pixelRatio = value;
+      const pr = getEffectivePixelRatio(value, isMobileHardware);
+      renderer.setPixelRatio(pr);
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      if (composer) {
+        composer.setPixelRatio(pr);
+        composer.setSize(window.innerWidth, window.innerHeight);
+      }
+    } else if (key === 'bloomStrength') {
+      gfx.bloomStrength = value;
+      gfx.bloom = value > 0;
+      if (gfx.bloom) ensureComposer();
+      else if (bloomPass) bloomPass.enabled = false;
+    }
   }
 
   function setTimePreset(key) {
@@ -218,11 +294,6 @@ export async function launchViceCoast({
     hud.syncActiveChip('opt-weather', key);
   }
 
-  function setCarPaint(key) {
-    const found = CAR_PAINTS.find((p) => p.id === key);
-    if (found) carVisual.setPaint(found);
-  }
-
   function teleportCar(x, z, yaw = 0) {
     physics.reset(x, z, yaw);
     streamer.update(x, z, true);
@@ -233,11 +304,8 @@ export async function launchViceCoast({
     const doc = document;
     const el = doc.documentElement;
     if (!doc.fullscreenElement && !doc.webkitFullscreenElement) {
-      if (el.requestFullscreen) {
-        el.requestFullscreen().catch(() => {});
-      } else if (el.webkitRequestFullscreen) {
-        try { el.webkitRequestFullscreen(); } catch {}
-      }
+      if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+      else if (el.webkitRequestFullscreen) { try { el.webkitRequestFullscreen(); } catch {} }
       if (screen.orientation && screen.orientation.lock) {
         screen.orientation.lock('landscape').catch(() => {});
       }
@@ -269,12 +337,10 @@ export async function launchViceCoast({
       },
       onSetControlMode: setControlMode,
       onSetGraphics: setGraphicsPreset,
+      onSetGranular: setGranularSetting,
       onSetTime: setTimePreset,
       onSetWeather: setWeatherPreset,
-      onSetPaint: setCarPaint,
-      onTeleport: (x, z, yaw) => {
-        teleportCar(x, z, yaw);
-      },
+      onTeleport: (x, z, yaw) => teleportCar(x, z, yaw),
       onCycleCamera: () => {
         const m = chaseCam.cycleMode();
         const lbl = document.getElementById('touch-cam-label');
@@ -290,13 +356,74 @@ export async function launchViceCoast({
         audio.setEnabled(!audio.enabled);
         return audio.enabled;
       },
-      onResetCar: () => {
-        teleportCar(SPAWN_POINT.x, SPAWN_POINT.z, SPAWN_POINT.yaw);
-      },
+      onResetCar: () => teleportCar(SPAWN_POINT.x, SPAWN_POINT.z, SPAWN_POINT.yaw),
       onToggleFullscreen: toggleFullscreen,
+      onGarageVisibilityChanged: (open) => {
+        inGarage = open;
+        if (!open) chaseCam.resetSnap(physics.state);
+      },
+      onGarageCarAction: (carId) => {
+        const wasOwned = profile.data.ownedCars.includes(carId);
+        if (profile.buyCar(carId)) {
+          applyActiveVehicleVisuals();
+          const spec = SUPERCAR_CATALOG.find((c) => c.id === carId);
+          hud.showToast(wasOwned ? `Selected ${spec.name}` : `Unlocked ${spec.name}!`, 2400);
+        } else {
+          hud.showToast('Not enough cash! Win Underground Races to earn $.', 2600);
+        }
+      },
+      onGarageCustom: (key, valId, price) => {
+        const cur = profile.getCarCustom(profile.data.activeCar);
+        const already = cur[key] === valId;
+        if (!already && profile.setCustom(profile.data.activeCar, key, valId, price)) {
+          const pObj = PAINT_FINISHES.find((p) => p.id === (key === 'paint' ? valId : cur.paint));
+          const rObj = RIM_FINISHES.find((r) => r.id === (key === 'rim' ? valId : cur.rim));
+          const nObj = NEON_COLORS.find((n) => n.id === (key === 'neon' ? valId : cur.neon));
+          carVisual.setPaint(pObj);
+          carVisual.setRimFinish(rObj);
+          carVisual.setNeon(nObj);
+        } else if (!already) {
+          hud.showToast('Not enough cash for this customization.', 2200);
+        }
+      },
+      onGarageUpgrade: (upgradeId) => {
+        if (profile.buyUpgrade(profile.data.activeCar, upgradeId)) {
+          physics.applyVehicleMods(profile.computePhysicsMods(profile.data.activeCar));
+          hud.showToast(`Upgraded ${upgradeId.toUpperCase()}!`, 2000);
+        } else {
+          hud.showToast('Not enough cash for upgrade.', 2200);
+        }
+      },
+      onStartRace: (raceDef) => {
+        policeSystem.clearPursuit();
+        raceManager.startRace(raceDef, teleportCar, setTimePreset);
+        hud.showToast(`${raceDef.name} — GET READY!`, 2200);
+      },
+      onCancelRace: () => {
+        raceManager.cancelRace();
+        hud.showToast('Race cancelled.', 1800);
+      },
+      onTogglePursuit: () => {
+        if (policeSystem.active) {
+          policeSystem.clearPursuit();
+          hud.showToast('Pursuit cleared.', 1800);
+        } else {
+          policeSystem.startPursuit(physics.state, 2);
+          hud.showToast('2-STAR PURSUIT! Evade Vice PD to earn $30,000!', 2800);
+        }
+      },
+      onStartPursuit: () => {
+        policeSystem.startPursuit(physics.state, 2);
+        hud.showToast('2-STAR PURSUIT! Evade Vice PD!', 2600);
+      },
+      onClearPursuit: () => {
+        policeSystem.clearPursuit();
+        hud.showToast('Wanted level cleared.', 1800);
+      },
     },
-    { initialPreset: currentPresetKey, initialMode: currentMode }
+    { initialPreset: currentPresetKey, initialMode: currentMode, profile }
   );
+  updatePresetWarning();
 
   const touchControls = new TouchControls({
     onCycleCamera: () => {
@@ -310,18 +437,16 @@ export async function launchViceCoast({
       document.getElementById('btn-lights')?.classList.toggle('active', headlightsOn);
       return headlightsOn;
     },
-    onToggleSettings: () => {
-      hud.toggleSettings();
-    },
+    onToggleSettings: () => hud.toggleSettings(),
+    onToggleGarage: () => hud.toggleGarage(),
+    onToggleRaces: () => hud.toggleRaces(),
   });
 
   document.getElementById('btn-lights')?.classList.add('active');
   touchControls.syncLightsButton(headlightsOn);
   touchControls.setVisible(currentMode === 'mobile');
-  hud.setShowcasing(false); // Welcome screen already handled PLAY GAME!
+  hud.setShowcasing(false);
   chaseCam.resetSnap(physics.state);
-
-  // Try unlocking WebAudio on the first interaction after entering
   audio.unlock();
 
   // ---------- Input Handling ----------
@@ -338,7 +463,21 @@ export async function launchViceCoast({
     if (e.repeat) return;
 
     if (k === 'Escape') {
-      hud.toggleSettings();
+      if (hud.garageOpen) hud.toggleGarage(false);
+      else if (hud.racesOpen) hud.toggleRaces(false);
+      else hud.toggleSettings();
+    } else if (k === 'KeyG') {
+      hud.toggleGarage();
+    } else if (k === 'KeyV') {
+      hud.toggleRaces();
+    } else if (k === 'KeyP') {
+      if (policeSystem.active) {
+        policeSystem.clearPursuit();
+        hud.showToast('Pursuit cleared.', 1800);
+      } else {
+        policeSystem.startPursuit(physics.state, 2);
+        hud.showToast('2-STAR PURSUIT! Evade Vice PD!', 2600);
+      }
     } else if (k === 'KeyC') {
       const m = chaseCam.cycleMode();
       const btn = document.getElementById('btn-camera');
@@ -362,7 +501,6 @@ export async function launchViceCoast({
 
   window.addEventListener('keyup', (e) => keys.delete(e.code));
 
-  // Mouse / touch drag orbit look strictly on the 3D canvas
   let orbitPointerId = null;
   let lastMouseX = 0;
   let lastMouseY = 0;
@@ -390,8 +528,7 @@ export async function launchViceCoast({
   window.addEventListener('pointercancel', endOrbit);
 
   window.addEventListener('resize', () => {
-    const p = GRAPHICS_PRESETS[currentPresetKey];
-    const pr = getEffectivePixelRatio(p, isMobileHardware);
+    const pr = getEffectivePixelRatio(gfx.pixelRatio, isMobileHardware);
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(pr);
@@ -408,36 +545,28 @@ export async function launchViceCoast({
     touchControls.resetAll();
     orbitPointerId = null;
     chaseCam.dragging = false;
-    if (audio.ctx && audio.ctx.state === 'running') {
-      audio.ctx.suspend().catch(() => {});
-    }
+    if (audio.ctx && audio.ctx.state === 'running') audio.ctx.suspend().catch(() => {});
   }
 
   function resumeApp() {
     appPaused = false;
     lastTime = performance.now();
     accum = 0;
-    if (audio.enabled && audio.ctx && audio.ctx.state === 'suspended') {
-      audio.ctx.resume().catch(() => {});
-    }
+    if (audio.enabled && audio.ctx && audio.ctx.state === 'suspended') audio.ctx.resume().catch(() => {});
   }
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) pauseApp();
-    else resumeApp();
-  });
+  document.addEventListener('visibilitychange', () => (document.hidden ? pauseApp() : resumeApp()));
   window.addEventListener('blur', pauseApp);
   window.addEventListener('focus', resumeApp);
   window.__VICE_COAST_BACK__ = () => {
-    if (hud.settingsOpen) {
-      hud.toggleSettings(false);
-      return true;
-    }
+    if (hud.garageOpen) { hud.toggleGarage(false); return true; }
+    if (hud.racesOpen) { hud.toggleRaces(false); return true; }
+    if (hud.settingsOpen) { hud.toggleSettings(false); return true; }
     return false;
   };
 
   function readInput() {
-    if (isShowcasing) {
+    if (isShowcasing || inGarage || raceManager.state === 'countdown') {
       return { throttle: 0, brake: 0, steer: 0, handbrake: false };
     }
     const kbThrottle = keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0;
@@ -445,7 +574,10 @@ export async function launchViceCoast({
     const kbLeft = keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0;
     const kbRight = keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0;
     const kbHB = keys.has('Space');
-    const tc = currentMode === 'mobile' ? touchControls.getInput() : { throttle: 0, brake: 0, steer: 0, handbrake: false };
+    const tc =
+      currentMode === 'mobile'
+        ? touchControls.getInput()
+        : { throttle: 0, brake: 0, steer: 0, handbrake: false };
     return {
       throttle: Math.max(kbThrottle, tc.throttle),
       brake: Math.max(kbBrake, tc.brake),
@@ -454,9 +586,9 @@ export async function launchViceCoast({
     };
   }
 
-  // ---------- Main Render Loop ----------
   let lastTime = performance.now();
   let accum = 0;
+  let elapsedWorld = 0;
   const fixedStep = 1 / 60;
   let fpsFrames = 0;
   let fpsTime = 0;
@@ -467,16 +599,13 @@ export async function launchViceCoast({
     draws: 0,
     tris: 0,
     preset: currentPresetKey,
+    api: apiLabel,
   };
 
   function renderFrame() {
     if (contextLost) return;
-    const p = GRAPHICS_PRESETS[currentPresetKey];
-    if (p.bloom && composer) {
-      composer.render();
-    } else {
-      renderer.render(scene, camera);
-    }
+    if (gfx.bloom && composer) composer.render();
+    else renderer.render(scene, camera);
   }
 
   function animate(now) {
@@ -487,23 +616,51 @@ export async function launchViceCoast({
     }
     const rawDt = Math.min(0.08, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
+    elapsedWorld += rawDt;
 
     const input = readInput();
     const wetness = WEATHER_PRESETS[currentWeatherKey].wetness;
     accum += rawDt;
     let substeps = 0;
     while (accum >= fixedStep && substeps < 4) {
-      physics.step(fixedStep, input, wetness);
+      if (!inGarage) physics.step(fixedStep, input, wetness);
       accum -= fixedStep;
       substeps++;
     }
 
+    // Update Race Manager & Police Pursuit AI
+    raceManager.update(rawDt, elapsedWorld, physics.state, (res) => {
+      profile.addCash(res.reward);
+      profile.data.wins = (profile.data.wins || 0) + 1;
+      const prevBest = profile.data.bestTimes[res.race.id];
+      if (!prevBest || res.time < prevBest) profile.data.bestTimes[res.race.id] = res.time;
+      profile.save();
+      hud.syncCash();
+      hud.showToast(
+        `${res.race.name} COMPLETE! ${res.time.toFixed(1)}s · +${formatMoney(res.reward)}`,
+        4800
+      );
+    });
+
+    if (!inGarage) {
+      policeSystem.update(rawDt, physics.state, (esc) => {
+        profile.addCash(esc.reward);
+        profile.data.pursuitsEscaped = (profile.data.pursuitsEscaped || 0) + 1;
+        profile.save();
+        hud.syncCash();
+        hud.showToast(`ESCAPED ${esc.stars}-STAR PURSUIT! +${formatMoney(esc.reward)}`, 4200);
+      });
+    }
+    audio.setSirenActive(policeSystem.active);
+
     streamer.update(physics.state.x, physics.state.z);
+    streamer.animateWaterProps(elapsedWorld);
     carVisual.syncVisuals(physics.state, rawDt, headlightsOn, wetness);
-    chaseCam.update(rawDt, physics.state, isShowcasing);
+    carVisual.setCockpitView(!inGarage && !isShowcasing && chaseCam.getMode().id === 'cockpit');
+    chaseCam.update(rawDt, physics.state, isShowcasing, inGarage);
     skyWeather.update(rawDt, camera.position);
     ocean.update(rawDt);
-    audio.update(physics.state);
+    audio.update(physics.state, rawDt);
 
     renderFrame();
 
@@ -520,11 +677,16 @@ export async function launchViceCoast({
     stats.tris = renderer.info.render.triangles;
     stats.preset = currentPresetKey;
 
-    hud.update(physics.state, stats);
+    hud.update(physics.state, stats, {
+      checkpoint: raceManager.getActiveCheckpoint(),
+      race: raceManager.getHudSnapshot(),
+      policeUnits: policeSystem.getUnitPositions(),
+      police: policeSystem.getHudSnapshot(),
+      time: elapsedWorld,
+    });
   }
 
-  // Warm up one complete frame behind the loading screen before revealing!
-  onProgress(98, 'Entering Ocean Drive...');
+  onProgress(98, 'Entering Vice Coast...');
   await nextFrame();
   carVisual.syncVisuals(physics.state, 0.016, headlightsOn, WEATHER_PRESETS[currentWeatherKey].wetness);
   skyWeather.update(0.016, camera.position);
@@ -533,24 +695,33 @@ export async function launchViceCoast({
 
   requestAnimationFrame(animate);
 
-  // ---------- Verification & Diagnostics API ----------
   const api = {
-    startDriving: () => {
-      isShowcasing = false;
-      hud.setShowcasing(false);
-    },
+    startDriving: () => { isShowcasing = false; hud.setShowcasing(false); },
     teleportCar,
     setControlMode,
     setTimePreset,
     setWeatherPreset,
     setGraphicsPreset,
-    setCarPaint,
-    setTouchControlsVisible: (v) => setControlMode(v ? 'mobile' : 'pc'),
+    setGranularSetting,
+    toggleGarage: (open) => hud.toggleGarage(open),
+    toggleRaces: (open) => hud.toggleRaces(open),
+    toggleSettings: (open) => hud.toggleSettings(open),
+    startPursuit: (stars = 2) => policeSystem.startPursuit(physics.state, stars),
+    clearPursuit: () => policeSystem.clearPursuit(),
+    startRaceById: (id) => {
+      const def = RACE_EVENTS.find((r) => r.id === id) || null;
+      if (def) raceManager.startRace(def, teleportCar, setTimePreset);
+    },
+    selectSupercar: (carId) => {
+      profile.data.ownedCars.includes(carId) || profile.data.ownedCars.push(carId);
+      profile.selectCar(carId);
+      applyActiveVehicleVisuals();
+    },
     setCameraMode(idx) {
-      chaseCam.modeIndex = idx % 4;
+      chaseCam.modeIndex = idx % 5;
+      carVisual.setCockpitView(!inGarage && !isShowcasing && chaseCam.getMode().id === 'cockpit');
       chaseCam.resetSnap(physics.state);
     },
-    toggleSettings: (open) => hud.toggleSettings(open),
     setOrbit(yaw, pitch) {
       chaseCam.orbitYaw = yaw;
       chaseCam.orbitPitch = pitch;
@@ -559,6 +730,8 @@ export async function launchViceCoast({
     getState() {
       return {
         car: { ...physics.state },
+        activeCarId: profile.data.activeCar,
+        cash: profile.data.cash,
         stats: { ...stats },
         mode: currentMode,
         preset: currentPresetKey,
@@ -567,7 +740,11 @@ export async function launchViceCoast({
         weather: currentWeatherKey,
         headlightsOn,
         cameraMode: chaseCam.getMode().id,
-        bloomActive: Boolean(GRAPHICS_PRESETS[currentPresetKey].bloom && composer),
+        bloomActive: Boolean(gfx.bloom && composer),
+        policeActive: policeSystem.active,
+        wantedLevel: policeSystem.wantedLevel,
+        raceState: raceManager.state,
+        webGpuSupported,
       };
     },
     simulateDrive(seconds, inputOverride) {
@@ -578,6 +755,7 @@ export async function launchViceCoast({
       }
       streamer.update(physics.state.x, physics.state.z);
       carVisual.syncVisuals(physics.state, 1 / 60, headlightsOn, wetness);
+      carVisual.setCockpitView(!inGarage && !isShowcasing && chaseCam.getMode().id === 'cockpit');
       chaseCam.resetSnap(physics.state);
       skyWeather.update(0.016, camera.position);
       renderFrame();

@@ -7,54 +7,68 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <title>VICE COAST — 3D Open-World Coastal Driving Game</title>
-    <meta name="description" content="Play VICE COAST directly in your browser on PC, Android, iPhone, or iPad. Explore a 4×4 KM tropical coastal open-world city with realistic sports car physics, ocean shaders, dynamic weather, Neon Night, and GTA-style controls." />
-    <script type="module" crossorigin src="./assets/index-BV2U8yd4.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-Dkht5JQw.css">
+    <title>VICE COAST: BILLIONAIRE UNDERGROUND</title>
+    <meta name="description" content="Play VICE COAST: BILLIONAIRE UNDERGROUND directly in your browser on PC, Android, iPhone, or iPad. Exotic supercars, underground street racing, police pursuits, luxury garage showroom, and 4×4 KM coastal city." />
+    <script type="module" crossorigin src="./assets/index-BW_k1t2U.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-B25F-Fdi.css">
   </head>
   <body>
-    <canvas id="game-canvas" aria-label="VICE COAST 3D World"></canvas>
+    <canvas id="game-canvas" aria-label="VICE COAST: BILLIONAIRE UNDERGROUND 3D World"></canvas>
 
-    <!-- STEP 1–3: Premium GTA-Style Welcome & Device Selection Screen (shown BEFORE 3D loads!) -->
+    <!-- WELCOME & DEVICE SELECTION SCREEN (shown BEFORE 3D loads!) -->
     <main id="welcome-screen" aria-label="Choose your device">
       <div class="welcome-bg" style="background-image: url('./welcome-bg.jpg');" aria-hidden="true"></div>
       <div class="welcome-scrim" aria-hidden="true"></div>
+
+      <!-- Subtle top-right YouTube promotion on Welcome Screen -->
+      <a
+        href="https://youtube.com/@jayugaming07?si=w1BmTJuivIXi8JIR"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="yt-badge welcome-yt"
+        aria-label="JAYU GAMING on YouTube"
+      >
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path fill="#ff2b2b" d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8z"/>
+          <path fill="#ffffff" d="M9.6 15.6V8.4l6.3 3.6-6.3 3.6z"/>
+        </svg>
+        <span>JAYU GAMING</span>
+      </a>
+
       <div class="welcome-content">
         <header class="welcome-header">
           <div class="welcome-brand-row">
             <h1 class="welcome-logo">VICE COAST</h1>
             <span id="detected-device-label" class="detected-chip">Detected: PC</span>
           </div>
-          <p class="welcome-tagline">4 × 4 KM Tropical Coastal Open-World Driving</p>
+          <p class="welcome-tagline">BILLIONAIRE UNDERGROUND</p>
         </header>
 
         <section class="device-select-panel" aria-labelledby="choose-device-heading">
           <h2 id="choose-device-heading" class="choose-heading">CHOOSE YOUR DEVICE</h2>
 
           <div class="device-cards">
-            <!-- OPTION A: PLAY ON PC -->
             <button id="select-pc" type="button" class="device-card" aria-pressed="true">
               <span id="badge-pc" class="auto-badge">AUTO-DETECTED</span>
               <div class="device-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                   <rect x="2" y="3" width="20" height="14" rx="2" />
                   <path d="M8 21h8M12 17v4" />
                 </svg>
               </div>
-              <div class="device-card-title">PC / LAPTOP</div>
-              <div class="device-card-desc">Keyboard + Mouse Controls</div>
+              <div class="device-card-title">PLAY ON PC</div>
+              <div class="device-card-desc">Keyboard + Mouse</div>
             </button>
 
-            <!-- OPTION B: PLAY ON MOBILE -->
             <button id="select-mobile" type="button" class="device-card" aria-pressed="false">
               <span id="badge-mobile" class="auto-badge">AUTO-DETECTED</span>
               <div class="device-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                   <rect x="6" y="2" width="12" height="20" rx="2.5" />
                   <path d="M11 18h2" />
                 </svg>
               </div>
-              <div class="device-card-title">ANDROID / IPHONE / IPAD</div>
+              <div class="device-card-title">PLAY ON MOBILE</div>
               <div class="device-card-desc">GTA-Style Touch Controls</div>
             </button>
           </div>
@@ -69,12 +83,13 @@
       </div>
     </main>
 
-    <!-- STEP 4: Smooth Animated Loading Screen while lazy-loading Three.js & 4x4 KM city -->
+    <!-- ANIMATED LOADING SCREEN -->
     <section id="loading-screen" class="hidden" aria-live="polite" aria-label="Loading VICE COAST">
       <div class="welcome-bg loading-bg" style="background-image: url('./welcome-bg.jpg');" aria-hidden="true"></div>
       <div class="loading-scrim" aria-hidden="true"></div>
       <div class="loading-card">
         <div class="loading-logo">VICE COAST</div>
+        <div class="loading-sub">BILLIONAIRE UNDERGROUND</div>
         <div class="loading-bar-wrap">
           <div id="load-bar-fill" class="loading-bar-fill"></div>
         </div>
@@ -89,19 +104,54 @@
     <div id="webgl-fallback" class="hidden" role="alert">
       <div class="fallback-card">
         <h2>WebGL2 Required</h2>
-        <p>VICE COAST requires hardware-accelerated WebGL2 graphics. Please update Chrome, Edge, Safari, or Android System WebView on your device and reopen this page.</p>
+        <p>VICE COAST: BILLIONAIRE UNDERGROUND requires hardware-accelerated WebGL2 graphics. Please update Chrome, Edge, Safari, or Android System WebView on your device.</p>
       </div>
     </div>
 
-    <!-- Minimal legacy title container kept hidden for HUD compatibility -->
     <section id="title-overlay" class="hidden" aria-hidden="true"></section>
 
-    <!-- Driving HUD -->
+    <!-- MAIN DRIVING HUD -->
     <div id="driving-hud" class="hidden">
-      <div class="hud-top-right desktop-only-btn">
-        <button id="btn-settings-toggle" type="button" class="hud-icon-btn">Settings (Esc)</button>
+      <!-- Top-Right Permanent JAYU GAMING YouTube Link + Desktop Quick Menu -->
+      <div class="hud-top-right">
+        <a
+          href="https://youtube.com/@jayugaming07?si=w1BmTJuivIXi8JIR"
+          target="_blank"
+          rel="noopener noreferrer"
+          id="yt-hud-link"
+          class="yt-badge"
+          aria-label="JAYU GAMING on YouTube"
+        >
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+            <path fill="#ff2b2b" d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8z"/>
+            <path fill="#ffffff" d="M9.6 15.6V8.4l6.3 3.6-6.3 3.6z"/>
+          </svg>
+          <span>JAYU GAMING</span>
+        </a>
+        <div class="desktop-only-btn hud-btn-row">
+          <button id="btn-garage-open" type="button" class="hud-icon-btn">Garage (G)</button>
+          <button id="btn-races-open" type="button" class="hud-icon-btn">Races (V)</button>
+          <button id="btn-pursuit-toggle" type="button" class="hud-icon-btn">Pursuit (P)</button>
+          <button id="btn-settings-toggle" type="button" class="hud-icon-btn">Settings</button>
+        </div>
       </div>
 
+      <!-- Top-Left Cash Balance & Wanted Stars (repositioned cleanly on mobile!) -->
+      <div class="hud-status-bar">
+        <div id="hud-cash" class="cash-pill">$50,000</div>
+        <div id="hud-wanted" class="wanted-pill hidden" aria-label="Wanted level"></div>
+      </div>
+
+      <!-- Active Race Banner / Countdown / Result Toast -->
+      <div id="hud-race-banner" class="race-banner hidden">
+        <div id="race-banner-title" class="race-banner-title"></div>
+        <div id="race-banner-meta" class="race-banner-meta"></div>
+        <button id="btn-race-cancel" type="button" class="race-cancel-btn">Exit Race</button>
+      </div>
+      <div id="hud-countdown" class="countdown-big hidden">3</div>
+      <div id="hud-toast" class="hud-toast hidden"></div>
+
+      <!-- GTA-Style Visual Minimap -->
       <div class="minimap-wrap">
         <div class="minimap-frame">
           <canvas id="minimap-canvas" width="214" height="154"></canvas>
@@ -109,6 +159,7 @@
         <span id="hud-district" class="district-label">OCEAN DRIVE</span>
       </div>
 
+      <!-- Digital Speedometer / Gear / RPM -->
       <div class="speedo-wrap">
         <div class="speedo-top">
           <span id="hud-speed">000</span>
@@ -122,20 +173,28 @@
         </div>
       </div>
 
-      <!-- GTA-Style Responsive Multi-Touch Controls (shown ONLY in Mobile mode!) -->
+      <!-- GTA-Style Mobile Multi-Touch Controls (Mobile Mode ONLY!) -->
       <div id="touch-controls" aria-label="Touch driving controls">
         <div class="touch-top-bar">
+          <button id="touch-garage" type="button" class="touch-pill" aria-label="Open Garage">
+            <span class="touch-pill-icon">GAR</span>
+            <span class="touch-pill-sub">Cars</span>
+          </button>
+          <button id="touch-races" type="button" class="touch-pill" aria-label="Open Races">
+            <span class="touch-pill-icon">RACE</span>
+            <span class="touch-pill-sub">Events</span>
+          </button>
           <button id="touch-cam" type="button" class="touch-pill" aria-label="Switch Camera">
             <span class="touch-pill-icon">CAM</span>
             <span id="touch-cam-label" class="touch-pill-sub">Chase</span>
           </button>
           <button id="touch-lights" type="button" class="touch-pill toggled-on" aria-label="Toggle Headlights">
-            <span class="touch-pill-icon">LIGHTS</span>
-            <span class="touch-pill-sub">LED</span>
+            <span class="touch-pill-icon">LED</span>
+            <span class="touch-pill-sub">Lights</span>
           </button>
           <button id="touch-settings" type="button" class="touch-pill" aria-label="Open Settings">
-            <span class="touch-pill-icon">⚙</span>
-            <span class="touch-pill-sub">Menu</span>
+            <span class="touch-pill-icon">MENU</span>
+            <span class="touch-pill-sub">Opts</span>
           </button>
         </div>
 
@@ -165,10 +224,45 @@
       </div>
     </div>
 
-    <!-- Collapsible Settings & World Controls Drawer -->
+    <!-- LUXURY GARAGE SHOWROOM MODAL (live 3D turntable camera behind panel!) -->
+    <aside id="garage-modal" class="overlay-panel hidden" aria-label="Luxury Garage Showroom">
+      <div class="drawer-header">
+        <div>
+          <span class="drawer-title">Billionaire Garage</span>
+          <div id="garage-cash" class="garage-cash">$50,000</div>
+        </div>
+        <button id="btn-garage-close" type="button" class="drawer-close" aria-label="Close garage">×</button>
+      </div>
+      <div class="section-label">Exotic Supercars (Drag Left to Orbit)</div>
+      <div id="garage-cars-list" class="garage-list"></div>
+      <div class="section-label">Paint Finish</div>
+      <div id="garage-paints" class="chip-grid"></div>
+      <div class="section-label">Alloy Rim Finish</div>
+      <div id="garage-rims" class="chip-grid"></div>
+      <div class="section-label">Neon Underglow</div>
+      <div id="garage-neons" class="chip-grid"></div>
+      <div class="section-label">Performance Upgrades</div>
+      <div id="garage-upgrades" class="upgrade-list"></div>
+    </aside>
+
+    <!-- UNDERGROUND STREET RACING MENU -->
+    <aside id="race-modal" class="overlay-panel hidden" aria-label="Underground Races">
+      <div class="drawer-header">
+        <span class="drawer-title">Underground Racing</span>
+        <button id="btn-races-close" type="button" class="drawer-close" aria-label="Close races">×</button>
+      </div>
+      <div id="races-list" class="races-list"></div>
+      <div class="section-label">Police Pursuit</div>
+      <div class="chip-grid">
+        <button id="btn-start-pursuit-modal" type="button" class="chip">Start 2-Star Pursuit (P)</button>
+        <button id="btn-clear-pursuit-modal" type="button" class="chip">Clear Wanted Level</button>
+      </div>
+    </aside>
+
+    <!-- SETTINGS & GRANULAR GRAPHICS DRAWER -->
     <aside id="settings-drawer" aria-label="Game Settings">
       <div class="drawer-header">
-        <span class="drawer-title">Vice Coast Settings</span>
+        <span class="drawer-title">Settings &amp; Graphics</span>
         <button id="btn-drawer-close" type="button" class="drawer-close" aria-label="Close settings">×</button>
       </div>
 
@@ -180,6 +274,65 @@
       <div>
         <div class="section-label">Graphics Preset</div>
         <div id="opt-graphics" class="chip-grid"></div>
+        <div id="preset-warning" class="hw-warning hidden">
+          Warning: Selected preset exceeds this device's recommended tier and may lower FPS.
+        </div>
+      </div>
+
+      <div>
+        <div class="section-label">Granular Quality Controls</div>
+        <div class="granular-grid">
+          <label class="g-row"><span>Textures</span>
+            <select id="sel-textures" class="g-select">
+              <option value="2">Low (2×)</option>
+              <option value="4">Medium (4×)</option>
+              <option value="8">High (8×)</option>
+              <option value="16">Ultra (16×)</option>
+            </select>
+          </label>
+          <label class="g-row"><span>Shadows</span>
+            <select id="sel-shadows" class="g-select">
+              <option value="0">Off</option>
+              <option value="512">Low (512)</option>
+              <option value="1024">Med (1024)</option>
+              <option value="2048">High (2048)</option>
+              <option value="4096">Max (4096)</option>
+            </select>
+          </label>
+          <label class="g-row"><span>Reflections</span>
+            <select id="sel-reflections" class="g-select">
+              <option value="64">Low</option>
+              <option value="128">Medium</option>
+              <option value="256">High</option>
+              <option value="512">Maximum</option>
+            </select>
+          </label>
+          <label class="g-row"><span>Draw Distance</span>
+            <select id="sel-drawdist" class="g-select">
+              <option value="2">Near (25)</option>
+              <option value="3">Med (49)</option>
+              <option value="4">Far (81)</option>
+              <option value="5">Ultra (121)</option>
+              <option value="6">Max (169)</option>
+            </select>
+          </label>
+          <label class="g-row"><span>Resolution</span>
+            <select id="sel-resolution" class="g-select">
+              <option value="0.75">75%</option>
+              <option value="1.0">100%</option>
+              <option value="1.35">135%</option>
+              <option value="1.75">175%</option>
+              <option value="2.0">200%</option>
+            </select>
+          </label>
+          <label class="g-row"><span>Post-FX Bloom</span>
+            <select id="sel-bloom" class="g-select">
+              <option value="0">Off</option>
+              <option value="0.22">High</option>
+              <option value="0.30">Maximum</option>
+            </select>
+          </label>
+        </div>
       </div>
 
       <div>
@@ -192,9 +345,8 @@
         <div id="opt-weather" class="chip-grid"></div>
       </div>
 
-      <div>
-        <div class="section-label">Car Finish</div>
-        <div id="opt-paint" class="paint-row"></div>
+      <div style="display:none">
+        <div id="opt-paint"></div>
       </div>
 
       <div>
@@ -215,7 +367,7 @@
       </div>
 
       <div id="controls-legend" class="controls-mini">
-        W/↑: Gas · S/↓: Brake/Rev · A/D: Steer · Space: Drift · C: Camera · H: Lights · T: Weather · N: Time · R: Reset · Mouse Drag: Orbit.
+        W/↑: Gas · S/↓: Brake/Rev · A/D: Steer · Space: Drift · C: Camera/Cockpit · H: Lights · G: Garage · V: Races · P: Pursuit · R: Reset.
       </div>
 
       <div id="diag-text" class="diag-box">FPS: --</div>

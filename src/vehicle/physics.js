@@ -16,7 +16,19 @@ const MAX_SPEED_MS = 86; // ~310 km/h top speed
 
 export class CarPhysics {
   constructor() {
+    this.mods = {
+      topSpeedMs: MAX_SPEED_MS,
+      torqueMult: 1.0,
+      gripMult: 1.0,
+      brakeMult: 1.0,
+      suspMult: 1.0,
+    };
     this.reset(SPAWN_POINT.x, SPAWN_POINT.z, SPAWN_POINT.yaw);
+  }
+
+  applyVehicleMods(mods) {
+    if (!mods) return;
+    this.mods = { ...this.mods, ...mods };
   }
 
   reset(x, z, yaw = 0) {
@@ -81,7 +93,7 @@ export class CarPhysics {
     const groundY = getDrivableHeight(s.x, s.z);
     const onBridge = sampleBridgeAt(s.x, s.z, 0.5) !== null;
     const onSand = !onBridge && s.x > 640 && groundY < 2.35;
-    const grip = (onSand ? 0.78 : 1.0) * (1.0 - wetness * 0.24);
+    const grip = (onSand ? 0.78 : 1.0) * (1.0 - wetness * 0.24) * (this.mods.gripMult || 1.0);
 
     // Speed-sensitive steering angle (nimble parking, silky planted stability at 100-300 km/h!)
     const absSpd = Math.abs(vFwd);
@@ -100,20 +112,21 @@ export class CarPhysics {
         s.gear = 1;
       }
       const gearIdx = clamp(s.gear - 1, 0, GEAR_RATIOS.length - 1);
-      const gearTorque = 10.6 + GEAR_RATIOS[gearIdx] * 4.4;
-      const spdFactor = 1.0 - clamp(vFwd / MAX_SPEED_MS, 0, 0.96);
-      driveForce = throttle * gearTorque * (0.42 + 0.58 * spdFactor) * grip;
+      const gearTorque = (10.6 + GEAR_RATIOS[gearIdx] * 4.4) * (this.mods.torqueMult || 1.0);
+      const topMs = this.mods.topSpeedMs || MAX_SPEED_MS;
+      const spdFactor = 1.0 - clamp(vFwd / topMs, 0, 0.96);
+      driveForce = throttle * gearTorque * (0.42 + 0.58 * spdFactor) * Math.min(1.25, grip);
     }
 
     if (brake > 0.05) {
       if (vFwd > 1.2) {
         // Progressive ABS braking
-        brakeForce = brake * 22.5 * grip;
+        brakeForce = brake * 22.5 * (this.mods.brakeMult || 1.0) * Math.min(1.25, grip);
       } else {
         // Reverse gear
         s.gear = -1;
         if (vFwd > -18) {
-          driveForce = -brake * 11.5 * grip;
+          driveForce = -brake * 11.5 * Math.min(1.25, grip);
         }
       }
     }

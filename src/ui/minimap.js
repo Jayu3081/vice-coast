@@ -131,21 +131,19 @@ export class Minimap {
     return this.northUp;
   }
 
-  render(carState) {
+  render(carState, overlay = null) {
     const ctx = this.ctx;
     const w = this.canvas.width;
     const h = this.canvas.height;
     const cx = w * 0.5;
-    const cy = h * 0.56; // slightly lower center for GTA forward look-ahead!
+    const cy = h * 0.56;
 
-    // Zoom out smoothly as speed climbs
     const speedRatio = Math.min(1, Math.abs(carState.speed) / 72);
-    const zoom = 1.38 - speedRatio * 0.42; // shows more ahead at high speed
+    const zoom = 1.38 - speedRatio * 0.42;
 
     ctx.save();
     ctx.clearRect(0, 0, w, h);
 
-    // Rounded rectangular clip matching sleek GTA radar container
     ctx.fillStyle = '#103a56';
     ctx.fillRect(0, 0, w, h);
 
@@ -154,11 +152,45 @@ export class Minimap {
     ctx.save();
     ctx.translate(cx, cy);
     if (!this.northUp) {
-      // Rotate map so car's heading faces UP! (yaw=0 -> facing -Z which is map UP)
       ctx.rotate(carState.yaw);
     }
     ctx.scale(zoom, zoom);
     ctx.drawImage(this.mapCanvas, -px, -pz);
+
+    // Draw glowing race checkpoint route line & target pip
+    if (overlay && overlay.checkpoint) {
+      const [cpx, cpz] = this.toMap(overlay.checkpoint.x, overlay.checkpoint.z);
+      ctx.strokeStyle = '#ffc645';
+      ctx.lineWidth = 2.6 / zoom;
+      ctx.setLineDash([4 / zoom, 3 / zoom]);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(cpx - px, cpz - pz);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#ffc645';
+      ctx.beginPath();
+      ctx.arc(cpx - px, cpz - pz, 5.2 / zoom, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#121820';
+      ctx.lineWidth = 1.2 / zoom;
+      ctx.stroke();
+    }
+
+    // Draw flashing red/blue police pursuit blips
+    if (overlay && overlay.policeUnits && overlay.policeUnits.length > 0) {
+      const redPhase = Math.sin((overlay.time || 0) * 14) > 0;
+      for (const u of overlay.policeUnits) {
+        const [ux, uz] = this.toMap(u.x, u.z);
+        ctx.fillStyle = redPhase ? '#ff2a42' : '#2c8eff';
+        ctx.beginPath();
+        ctx.arc(ux - px, uz - pz, 4.4 / zoom, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.1 / zoom;
+        ctx.stroke();
+      }
+    }
     ctx.restore();
 
     // Subtle edge vignette for crisp contrast

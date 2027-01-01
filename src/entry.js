@@ -29,15 +29,15 @@ let launching = false;
 
 const PC_CONTROLS_HTML = `
   <div class="ctrl-pill"><kbd>W / ↑</kbd> Accelerate</div>
-  <div class="ctrl-pill"><kbd>S / ↓</kbd> Brake / Reverse</div>
+  <div class="ctrl-pill"><kbd>S / ↓</kbd> Brake / Rev</div>
   <div class="ctrl-pill"><kbd>A / D</kbd> Steer</div>
-  <div class="ctrl-pill"><kbd>Space</kbd> Handbrake</div>
-  <div class="ctrl-pill"><kbd>C</kbd> Camera</div>
+  <div class="ctrl-pill"><kbd>Space</kbd> Drift</div>
+  <div class="ctrl-pill"><kbd>C</kbd> Camera / Cockpit</div>
+  <div class="ctrl-pill"><kbd>G</kbd> Garage</div>
+  <div class="ctrl-pill"><kbd>V</kbd> Races</div>
+  <div class="ctrl-pill"><kbd>P</kbd> Pursuit</div>
   <div class="ctrl-pill"><kbd>H</kbd> Lights</div>
-  <div class="ctrl-pill"><kbd>T</kbd> Weather</div>
-  <div class="ctrl-pill"><kbd>N</kbd> Time</div>
-  <div class="ctrl-pill"><kbd>R</kbd> Reset Car</div>
-  <div class="ctrl-pill"><kbd>Drag</kbd> Orbit View</div>
+  <div class="ctrl-pill"><kbd>R</kbd> Reset</div>
 `;
 
 const MOBILE_CONTROLS_HTML = `
@@ -45,8 +45,8 @@ const MOBILE_CONTROLS_HTML = `
   <div class="ctrl-pill"><span class="ctrl-dot teal"></span> Right Thumb: GAS Pedal</div>
   <div class="ctrl-pill"><span class="ctrl-dot coral"></span> BRK / Reverse Pedal</div>
   <div class="ctrl-pill"><span class="ctrl-dot gold"></span> DRIFT / Handbrake</div>
-  <div class="ctrl-pill">Top-Right: Camera · Lights · Menu</div>
-  <div class="ctrl-pill">Rotate to Landscape for Best View</div>
+  <div class="ctrl-pill">Top Bar: Garage · Races · Cam · Lights · Menu</div>
+  <div class="ctrl-pill">Landscape Mode Recommended</div>
 `;
 
 function updateSelectionUI(mode) {

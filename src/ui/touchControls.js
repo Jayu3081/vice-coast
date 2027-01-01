@@ -106,6 +106,14 @@ export class TouchControls {
     bindTap('touch-settings', () => {
       this.callbacks.onToggleSettings();
     });
+
+    bindTap('touch-garage', () => {
+      this.callbacks.onToggleGarage?.();
+    });
+
+    bindTap('touch-races', () => {
+      this.callbacks.onToggleRaces?.();
+    });
   }
 
   recomputeState() {

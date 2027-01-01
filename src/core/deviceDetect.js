@@ -129,3 +129,9 @@ export function saveControlMode(mode) {
     sessionStorage.setItem(CONTROL_MODE_STORAGE_KEY, mode);
   } catch {}
 }
+
+export function checkWebGPUSupport() {
+  return typeof navigator !== 'undefined' && Boolean(navigator.gpu);
+}
+
+export const PRESET_ORDER = ['low', 'medium', 'high', 'ultra', 'maximum'];
