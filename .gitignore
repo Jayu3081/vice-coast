@@ -1,0 +1,11 @@
+node_modules/
+desktop/node_modules/
+desktop/dist/
+desktop/release/
+android/build/
+android/assets/www/
+android/*.jks
+android/*.apk
+.DS_Store
+*.log
+android/*.idsig
