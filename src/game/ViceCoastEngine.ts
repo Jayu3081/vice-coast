@@ -90,7 +90,7 @@ export class ViceCoastEngine {
   private hemiLight!: HemisphericLight;
   private sunLight!: DirectionalLight;
   private shadowGen!: ShadowGenerator;
-  private pipeline!: DefaultRenderingPipeline;
+  private pipeline: DefaultRenderingPipeline | null = null;
   private world!: CoastalWorldHandle;
   private garageStage!: GarageStageHandle;
   private car!: HeroCarRig;
@@ -231,10 +231,11 @@ export class ViceCoastEngine {
     }
 
     if (!initializedWebGPU) {
-      const glEngine = new Engine(this.canvas, !isMobileEngine && quality !== 'low', {
+      const glEngine = new Engine(this.canvas, true, {
+        alpha: false,
         preserveDrawingBuffer: false,
-        stencil: !isMobileEngine,
-        antialias: !isMobileEngine && quality !== 'low',
+        stencil: true,
+        antialias: isMobileEngine || quality !== 'low',
         powerPreference: isMobileEngine ? 'default' : 'high-performance',
         failIfMajorPerformanceCaveat: false,
       });
@@ -251,7 +252,7 @@ export class ViceCoastEngine {
     this.applyResolutionScaling();
 
     this.scene = new Scene(this.engine);
-    this.scene.clearColor = new Color4(0.05, 0.1, 0.16, 1.0);
+    this.scene.clearColor = new Color4(0.32, 0.54, 0.78, 1.0);
     this.scene.useRightHandedSystem = false;
     this.scene.blockMaterialDirtyMechanism = false;
     this.instrumentation = new SceneInstrumentation(this.scene);
@@ -303,23 +304,31 @@ export class ViceCoastEngine {
 
     this.scene.activeCamera = this.orbitCam;
 
-    // Disable FP16 HDR & MSAA offscreen renderbuffers on mobile/iOS Safari (cuts post-FX VRAM ~4x!)
-    this.pipeline = new DefaultRenderingPipeline('vice_pipeline', !isMobileEngine, this.scene, [
-      this.chaseCam,
-      this.cockpitCam,
-      this.orbitCam,
-      this.qaCam,
-    ]);
-    this.pipeline.samples = isMobileEngine ? 1 : cfg.msaaSamples;
-    this.pipeline.fxaaEnabled = cfg.fxaaEnabled;
-    this.pipeline.bloomEnabled = !isMobileEngine && cfg.bloomEnabled;
-    this.pipeline.bloomKernel = 48;
-    this.pipeline.bloomScale = 0.5;
-    this.pipeline.imageProcessingEnabled = true;
-    this.pipeline.imageProcessing.toneMappingEnabled = true;
-    this.pipeline.imageProcessing.toneMappingType = 1;
-    this.pipeline.sharpenEnabled = !isMobileEngine && cfg.sharpenEnabled;
-    this.pipeline.sharpen.edgeAmount = 0.22;
+    // Always enable direct PBR ACES tone mapping; only attach DefaultRenderingPipeline on desktop!
+    // Skipping DefaultRenderingPipeline on iOS/mobile renders straight to the hardware backbuffer
+    // (eliminates blank-canvas post-process FBO bugs on iOS WebKit & cuts VRAM dramatically).
+    this.scene.imageProcessingConfiguration.toneMappingEnabled = true;
+    this.scene.imageProcessingConfiguration.toneMappingType = 1;
+    if (!isMobileEngine) {
+      this.pipeline = new DefaultRenderingPipeline('vice_pipeline', true, this.scene, [
+        this.chaseCam,
+        this.cockpitCam,
+        this.orbitCam,
+        this.qaCam,
+      ]);
+      this.pipeline.samples = cfg.msaaSamples;
+      this.pipeline.fxaaEnabled = cfg.fxaaEnabled;
+      this.pipeline.bloomEnabled = cfg.bloomEnabled;
+      this.pipeline.bloomKernel = 48;
+      this.pipeline.bloomScale = 0.5;
+      this.pipeline.imageProcessingEnabled = true;
+      this.pipeline.imageProcessing.toneMappingEnabled = true;
+      this.pipeline.imageProcessing.toneMappingType = 1;
+      this.pipeline.sharpenEnabled = cfg.sharpenEnabled;
+      this.pipeline.sharpen.edgeAmount = 0.22;
+    } else {
+      this.pipeline = null;
+    }
 
     this.updateLoad(24, 'Building Vice Coast open-world metropolis...');
     this.world = await buildCoastalWorld(
@@ -386,11 +395,17 @@ export class ViceCoastEngine {
     // Apply complete 5-tier preset settings (anisotropy, mirror RTT, shadow refresh, streaming scale, particles)
     this.applyGraphicsPreset(this.qualityTier);
 
-    // Release redundant CPU-side texture ArrayBuffers once uploaded to GPU (reduces RAM/VRAM pressure on mobile & 4GB GPUs)
-    try {
-      this.scene.cleanCachedTextureBuffer();
-    } catch {
-      // Non-fatal
+    // Release redundant CPU-side texture ArrayBuffers on desktop ONLY after GPU upload settles
+    if (!isMobileEngine) {
+      setTimeout(() => {
+        if (!this.disposed) {
+          try {
+            this.scene.cleanCachedTextureBuffer();
+          } catch {
+            // Non-fatal
+          }
+        }
+      }, 8000);
     }
 
     this.bindEvents();
@@ -400,11 +415,21 @@ export class ViceCoastEngine {
     this.updateLoad(100, 'Ready.');
     this.emitSnapshot(true);
 
+    let renderErrShown = false;
     this.engine.runRenderLoop(() => {
       if (this.disposed || this.tabHidden || this.contextLost) return;
       const dt = Math.min(0.05, Math.max(0.001, this.engine.getDeltaTime() / 1000));
-      this.tick(dt);
-      this.scene.render();
+      try {
+        this.tick(dt);
+        this.scene.render();
+      } catch (err) {
+        if (!renderErrShown) {
+          renderErrShown = true;
+          console.error('Vice Coast render error:', err);
+          this.showNotice(`Render error: ${err instanceof Error ? err.message : String(err)}`, 8.0);
+          this.emitSnapshot(true);
+        }
+      }
     });
   }
 
@@ -509,6 +534,7 @@ export class ViceCoastEngine {
 
   public enterGame(): void {
     this.inGame = true;
+    this.engine?.resize();
     this.audio.start();
     this.setCamera('chase');
     this.emitSnapshot(true);
@@ -752,10 +778,14 @@ export class ViceCoastEngine {
     this.hemiLight.groundColor = Color3.FromHexString(preset.hemiGround);
     this.hemiLight.intensity = preset.hemiIntensity;
 
-    this.pipeline.imageProcessing.exposure = preset.exposure;
-    this.pipeline.imageProcessing.contrast = preset.contrast;
-    this.pipeline.bloomWeight = preset.bloomWeight;
-    this.pipeline.bloomThreshold = preset.bloomThreshold;
+    this.scene.imageProcessingConfiguration.exposure = preset.exposure;
+    this.scene.imageProcessingConfiguration.contrast = preset.contrast;
+    if (this.pipeline) {
+      this.pipeline.imageProcessing.exposure = preset.exposure;
+      this.pipeline.imageProcessing.contrast = preset.contrast;
+      this.pipeline.bloomWeight = preset.bloomWeight;
+      this.pipeline.bloomThreshold = preset.bloomThreshold;
+    }
 
     this.headlightsOn = preset.headlightsDefault;
     this.rainEnabled = preset.rain;
@@ -1349,6 +1379,7 @@ export class ViceCoastEngine {
     };
     const onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.code);
     const onResize = () => this.engine.resize();
+    const onOrient = () => setTimeout(() => { if (!this.disposed) this.engine?.resize(); }, 220);
 
     // Mouse look & wheel zoom for Chase / Cockpit cameras (ignores touch pointers for clean multi-touch UI)
     const onPointerDown = (e: PointerEvent) => {
@@ -1395,6 +1426,7 @@ export class ViceCoastEngine {
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onOrient);
     document.addEventListener('visibilitychange', onVisibility);
     this.canvas.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
@@ -1407,6 +1439,7 @@ export class ViceCoastEngine {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onOrient);
       document.removeEventListener('visibilitychange', onVisibility);
       this.canvas.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
