@@ -506,28 +506,44 @@ export async function buildCoastalWorld(
     neonMaterials.push({ mat, baseColor: c, mult });
     return mat;
   };
+  const warmSconceSharedMat = makeNeonMat('sconce_shared_warm', '#ffcf86', 1.15);
 
-  // ambientCG Skyscraper Facade PBR sets
+  // High-res 1024x1024 architectural PBR facades on desktop; lightweight 512x512 ambientCG sets on mobile for VRAM safety
   const facadeIds = ['Facade021A', 'Facade022A', 'Facade023A', 'Facade024A', 'Facade025A'];
+  const facadeHdIds = ['MiamiGlass01', 'ChampagneTower02', 'CoastalAqua03', 'ObsidianFinance04', 'TravertineDeco05'];
   const facadeMats = facadeIds.map((fid, i) => {
-    const mat = new PBRMaterial(`facade_${fid}`, scene);
-    const col = new Texture(assetUrl(`/assets/textures/facades/${fid}/${fid}_1K-JPG_Color.jpg`), scene);
-    const nrm = new Texture(assetUrl(`/assets/textures/facades/${fid}/${fid}_1K-JPG_NormalGL.jpg`), scene);
-    const rgh = new Texture(assetUrl(`/assets/textures/facades/${fid}/${fid}_1K-JPG_Roughness.jpg`), scene);
-    const em = new Texture(assetUrl(`/assets/textures/facades/${fid}/night_emission.jpg`), scene);
-    col.anisotropicFilteringLevel = 8;
+    const mat = new PBRMaterial(`facade_${isMobile ? fid : facadeHdIds[i]}`, scene);
+    const hdId = facadeHdIds[i];
+    const col = new Texture(
+      assetUrl(isMobile ? `/assets/textures/facades/${fid}/${fid}_1K-JPG_Color.jpg` : `/assets/textures/facades_hd/${hdId}/Color.jpg`),
+      scene
+    );
+    const nrm = new Texture(
+      assetUrl(isMobile ? `/assets/textures/facades/${fid}/${fid}_1K-JPG_NormalGL.jpg` : `/assets/textures/facades_hd/${hdId}/NormalGL.jpg`),
+      scene
+    );
+    const rgh = new Texture(
+      assetUrl(isMobile ? `/assets/textures/facades/${fid}/${fid}_1K-JPG_Roughness.jpg` : `/assets/textures/facades_hd/${hdId}/Roughness.jpg`),
+      scene
+    );
+    const em = new Texture(
+      assetUrl(isMobile ? `/assets/textures/facades/${fid}/night_emission.jpg` : `/assets/textures/facades_hd/${hdId}/Emission.jpg`),
+      scene
+    );
+    col.anisotropicFilteringLevel = isMobile ? 4 : 16;
+    nrm.anisotropicFilteringLevel = isMobile ? 2 : 8;
     mat.albedoTexture = col;
     mat.bumpTexture = nrm;
-    mat.bumpTexture.level = 1.0;
+    mat.bumpTexture.level = isMobile ? 1.0 : 1.45;
     mat.metallicTexture = rgh;
     mat.useRoughnessFromMetallicTextureAlpha = false;
     mat.useRoughnessFromMetallicTextureGreen = true;
-    mat.metallic = 0.45 + (i % 2) * 0.25;
-    mat.roughness = 0.65;
+    mat.metallic = 0.48 + (i % 2) * 0.28;
+    mat.roughness = isMobile ? 0.65 : 0.72;
     mat.emissiveTexture = em;
     mat.emissiveColor = new Color3(1, 0.96, 0.88);
-    mat.emissiveIntensity = 0.1;
-    mat.environmentIntensity = 1.35;
+    mat.emissiveIntensity = 0.14;
+    mat.environmentIntensity = isMobile ? 1.35 : 1.55;
     facadeMaterials.push(mat);
     return mat;
   });
@@ -1408,6 +1424,27 @@ export async function buildCoastalWorld(
       tier2.parent = tRoot;
       tier2.material = darkTrimMat;
 
+      if (!isMobile) {
+        // Rooftop HVAC chiller pods flanking mechanical penthouse
+        for (const hx of [-1, 1]) {
+          const hvac = MeshBuilder.CreateBox(`hvac_${id}_${hx}`, { width: 2.8, height: 1.9, depth: 3.4 }, scene);
+          hvac.position.set(hx * (w * 0.24), h + tier1H + 0.95, d * 0.12);
+          hvac.parent = tRoot;
+          hvac.material = whiteConcreteMat;
+        }
+        // Rooftop helipad disc with glowing amber perimeter on supertall towers
+        if (h >= 100) {
+          const pad = MeshBuilder.CreateCylinder(`hpad_${id}`, { diameter: Math.min(w, d) * 0.34, height: 0.45, tessellation: 18 }, scene);
+          pad.position.set(0, h + tier1H + 0.25, -d * 0.18);
+          pad.parent = tRoot;
+          pad.material = darkTrimMat;
+          const hRing = MeshBuilder.CreateTorus(`hring_${id}`, { diameter: Math.min(w, d) * 0.31, thickness: 0.26, tessellation: 18 }, scene);
+          hRing.position.set(0, h + tier1H + 0.52, -d * 0.18);
+          hRing.parent = tRoot;
+          hRing.material = beaconRedMat;
+        }
+      }
+
       if (style === 'ribbed-spire' || h >= 100) {
         const spireH = h >= 130 ? 28 : 16;
         const spire = MeshBuilder.CreateCylinder(`spire_${id}`, { diameterTop: 0.18, diameterBottom: 0.85, height: spireH, tessellation: 6 }, scene);
@@ -1418,6 +1455,34 @@ export async function buildCoastalWorld(
         beacon.position.y = h + tier1H + tier2H + spireH + 0.3;
         beacon.parent = tRoot;
         beacon.material = beaconRedMat;
+      }
+    }
+
+    // Crisp horizontal podium cornice + sky-terrace planters + warm architectural uplight sconces (desktop!)
+    if (!isMobile) {
+      const cornice = MeshBuilder.CreateBox(`cornice_${id}`, { width: w + 1.15, height: 0.62, depth: d + 1.15 }, scene);
+      cornice.position.y = podiumH + 0.12;
+      cornice.parent = tRoot;
+      cornice.material = whiteConcreteMat;
+
+      // Lush rooftop podium terrace planters along avenue side
+      for (const pz of [-0.3, 0.3]) {
+        const planter = MeshBuilder.CreateBox(`plt_${id}_${pz}`, { width: 1.6, height: 0.72, depth: 4.4 }, scene);
+        planter.position.set(w * 0.46, podiumH + 0.78, pz * d);
+        planter.parent = tRoot;
+        planter.material = darkTrimMat;
+        const hedge = MeshBuilder.CreateBox(`hdg_${id}_${pz}`, { width: 1.25, height: 0.85, depth: 4.0 }, scene);
+        hedge.position.set(w * 0.46, podiumH + 1.38, pz * d);
+        hedge.parent = tRoot;
+        hedge.material = grassMat;
+      }
+
+      // Warm exterior facade sconce uplight bars along colonnade facing main road (+X)
+      for (const sz of [-0.35, 0.35]) {
+        const bar = MeshBuilder.CreateBox(`scb_${id}_${sz}`, { width: 0.22, height: 2.2, depth: 0.22 }, scene);
+        bar.position.set(w / 2 + 0.72, 3.4, sz * d);
+        bar.parent = tRoot;
+        bar.material = warmSconceSharedMat;
       }
     }
 

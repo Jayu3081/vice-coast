@@ -30,8 +30,9 @@ import {
 import { ENV_PRESETS } from './environments';
 import { buildGarageStage, type GarageStageHandle } from './garageStage';
 import { GRAPHICS_PRESETS, presetToManualSettings } from './graphicsPresets';
-import { addReward, createInitialProgression, ensureCustomization, loadProgression, saveProgression } from './progressionStore';
+import { loadProgression, saveProgression, addReward, createInitialProgression, ensureCustomization } from './progressionStore';
 import { RaceSystem } from './raceSystem';
+import { VehicleDamageSystem } from './damageSystem';
 import { loadVehicle, type HeroCarRig } from './vehicleLoader';
 import { DISTRICT_MAP, resolveCollisions, sampleWorldSurface } from './worldLayout';
 import {
@@ -72,6 +73,11 @@ declare global {
       setCustomization: (patch: Partial<CarCustomization>) => void;
       buyCar: (carId: CarId) => boolean;
       buyUpgrade: (key: UpgradeKey) => boolean;
+      repairCar: () => boolean;
+      simulateImpact: (speedMs: number, localX: number, localZ: number) => void;
+      getChaseCamMetrics: () => { dist: number; height: number; fov: number; speedKmh: number };
+      getRaceRivalPositions: () => Array<{ name: string; x: number; z: number }>;
+      setCarPose: (x: number, z: number, yaw: number, vx?: number, vz?: number) => void;
       startRace: (id: RaceId) => void;
       abortRace: () => void;
       getStats: () => ViceCoastSnapshot;
@@ -95,12 +101,14 @@ export class ViceCoastEngine {
   private garagePreviewRig: HeroCarRig | null = null;
   private audio = new AudioEngine();
   private raceSystem!: RaceSystem;
+  private damageSystem!: VehicleDamageSystem;
   private manualGraphics: ManualGraphicsSettings = presetToManualSettings('high');
   private gpsWaypoint: [number, number] | null = null;
   private garageRevActive = false;
   private garageRevRpm = 1000;
   private thunderTimer = 7.5;
   private lightningFlash = 0;
+  private camShake = 0;
 
   private chaseCam!: FreeCamera;
   private cockpitCam!: FreeCamera;
@@ -281,10 +289,10 @@ export class ViceCoastEngine {
 
     // Cameras (keep maxZ >= 2400 so 1050m-radius sky dome never clips; chunk streaming enforces cfg.drawDistance!)
     const safeFar = Math.max(2400, cfg.drawDistance);
-    this.chaseCam = new FreeCamera('chase_cam', new Vector3(3.2, 2.3, -35.5), this.scene);
+    this.chaseCam = new FreeCamera('chase_cam', new Vector3(3.2, 2.08, -34.2), this.scene);
     this.chaseCam.minZ = 0.15;
     this.chaseCam.maxZ = safeFar;
-    this.chaseCam.fov = 0.92;
+    this.chaseCam.fov = 0.88;
 
     this.cockpitCam = new FreeCamera('cockpit_cam', new Vector3(2.84, 1.02, -28.18), this.scene);
     this.cockpitCam.minZ = 0.05;
@@ -344,9 +352,10 @@ export class ViceCoastEngine {
     );
     this.frozenStaticMeshes = this.world.frozenStaticMeshes;
 
-    // Build luxury showroom stage & race engine
+    // Build luxury showroom stage, race engine & real-time vehicle damage system
     this.garageStage = buildGarageStage(this.scene);
     this.raceSystem = new RaceSystem(this.scene);
+    this.damageSystem = new VehicleDamageSystem(this.scene);
     this.raceSystem.onBeep = (f, d) => this.audio.playTone(f, d, 'triangle', 0.08);
     this.raceSystem.onFinish = (def, medal, cash, xp, timeSec, driftPts) => {
       if (medal === 'WIN' || medal === 'GOLD') this.progression.racesWon += 1;
@@ -371,6 +380,12 @@ export class ViceCoastEngine {
     this.car = await this.spawnPlayerCar(this.progression.selectedCarId);
     this.car.root.position.copyFrom(this.carPos);
     this.car.root.rotation.y = this.carYaw;
+    this.damageSystem.attachToCar(
+      this.car.bodyPivot,
+      this.car.boundsSize.length,
+      this.car.boundsSize.width,
+      this.car.boundsSize.height
+    );
     void this.audio.selectCar(this.car.carId, false);
 
     this.totalTrianglesCache = this.scene.meshes.reduce((acc, m) => acc + Math.round(m.getTotalIndices() / 3), 0);
@@ -637,9 +652,17 @@ export class ViceCoastEngine {
     // Swap player's active road car if selection changed
     if (this.car.carId !== this.progression.selectedCarId) {
       this.switchingCar = true;
+      this.damageSystem?.detach();
       const old = this.car;
       this.car = await this.spawnPlayerCar(this.progression.selectedCarId);
       old.dispose();
+      this.damageSystem?.repair();
+      this.damageSystem?.attachToCar(
+        this.car.bodyPivot,
+        this.car.boundsSize.length,
+        this.car.boundsSize.width,
+        this.car.boundsSize.height
+      );
       void this.audio.selectCar(this.car.carId, true);
       this.switchingCar = false;
     } else {
@@ -780,6 +803,24 @@ export class ViceCoastEngine {
     return true;
   }
 
+  public repairCar(): boolean {
+    const dmg = this.damageSystem?.getState();
+    if (!dmg || dmg.repairCost === 0) {
+      this.showNotice('VEHICLE ALREADY PRISTINE (100%)');
+      this.emitSnapshot(true);
+      return true;
+    }
+    const charge = this.progression.money >= dmg.repairCost ? dmg.repairCost : 0;
+    this.progression.money -= charge;
+    saveProgression(this.progression);
+    this.damageSystem?.repair();
+    this.audio.playTone(880, 0.16, 'triangle', 0.09);
+    setTimeout(() => this.audio.playTone(1174, 0.18, 'triangle', 0.08), 90);
+    this.showNotice(charge > 0 ? `REPAIRED TO 100% (-$${charge.toLocaleString()})` : 'EMERGENCY REPAIR TO 100%');
+    this.emitSnapshot(true);
+    return true;
+  }
+
   // ---------------- RACING ----------------
   public startRace(id: RaceId): void {
     if (this.inGarage) void this.closeGarage();
@@ -912,12 +953,21 @@ export class ViceCoastEngine {
 
     if (this.car.carId !== this.progression.selectedCarId) {
       this.switchingCar = true;
+      this.damageSystem?.detach();
       const old = this.car;
       this.car = await this.spawnPlayerCar(this.progression.selectedCarId);
       old.dispose();
+      this.damageSystem?.repair();
+      this.damageSystem?.attachToCar(
+        this.car.bodyPivot,
+        this.car.boundsSize.length,
+        this.car.boundsSize.width,
+        this.car.boundsSize.height
+      );
       void this.audio.selectCar(this.car.carId, true);
       this.switchingCar = false;
     } else {
+      this.damageSystem?.repair();
       const custom = ensureCustomization(this.progression, this.car.carId);
       const paint = CAR_PAINT_PRESETS.find((p) => p.id === custom.paintId) || CAR_PAINT_PRESETS[0];
       this.car.applyCustomization(paint, custom);
@@ -1120,10 +1170,13 @@ export class ViceCoastEngine {
     const curSurf = sampleWorldSurface(this.carPos.x, this.carPos.z);
     this.surfaceKind = curSurf.kind;
 
+    // Real-time vehicle damage multipliers (engine/suspension/tire consequences)
+    const dmgMul = this.damageSystem.getPhysicsMultipliers(this.totalTime);
+
     // Tire grip & downforce curve
     const baseGrip = curSurf.kind === 'beach' ? 0.62 : curSurf.kind === 'grass' ? 0.72 : this.rainEnabled ? 0.80 : 1.0;
     const handlingBonus = (eff.handling - 70) * 0.0045;
-    this.gripFactor = Math.max(0.5, Math.min(1.25, baseGrip + handlingBonus));
+    this.gripFactor = Math.max(0.42, Math.min(1.25, (baseGrip + handlingBonus) * dmgMul.gripMul));
 
     const raceFrozen = this.raceSystem.isFrozen();
     const usingNitro = !raceFrozen && inp.nitro && this.nitroFuel > 0.02 && inp.throttle > 0.05;
@@ -1135,12 +1188,12 @@ export class ViceCoastEngine {
     const prevFwdZ = Math.cos(this.carYaw);
     const prevFwdVel = this.velX * prevFwdX + this.velZ * prevFwdZ;
 
-    const maxSpeedMs = (eff.topSpeedKmh / 3.6) * (usingNitro ? 1.18 : 1.0);
-    const accelForce = (11.5 + eff.accel * 0.145) * (usingNitro ? 1.55 : 1.0) * Math.min(1.1, this.gripFactor);
-    const brakeForce = 24 + eff.braking * 0.20;
+    const maxSpeedMs = (eff.topSpeedKmh / 3.6) * (usingNitro ? 1.18 : 1.0) * dmgMul.enginePowerMul;
+    const accelForce = (11.5 + eff.accel * 0.145) * (usingNitro ? 1.55 : 1.0) * Math.min(1.1, this.gripFactor) * dmgMul.enginePowerMul;
+    const brakeForce = (24 + eff.braking * 0.20) * dmgMul.brakeMul;
 
     if (!raceFrozen) {
-      const targetSteer = inp.steer * 0.52 * (1 - Math.min(0.60, Math.abs(prevFwdVel) / 92));
+      const targetSteer = (inp.steer + dmgMul.steerPull) * 0.52 * (1 - Math.min(0.60, Math.abs(prevFwdVel) / 92));
       this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, dt * 10.0);
 
       const turnFactor = Math.min(1, Math.abs(prevFwdVel) / 5.5) * Math.sign(prevFwdVel || 1);
@@ -1210,9 +1263,28 @@ export class ViceCoastEngine {
     this.carPos.x = res.x;
     this.carPos.z = res.z;
     if (res.hit) {
-      this.velX *= 0.58;
-      this.velZ *= 0.58;
+      const impactSpd = totalSpeed;
+      const moveX = res.x - nextX;
+      const moveZ = res.z - nextZ;
+      const ml = Math.hypot(moveX, moveZ) || 1;
+      const hitWorldX = this.carPos.x - (moveX / ml) * 1.15;
+      const hitWorldZ = this.carPos.z - (moveZ / ml) * 1.15;
+      const relX = hitWorldX - this.carPos.x;
+      const relZ = hitWorldZ - this.carPos.z;
+      const locX = relX * nRightX + relZ * nRightZ;
+      const locZ = relX * nFwdX + relZ * nFwdZ;
 
+      this.velX *= 0.54;
+      this.velZ *= 0.54;
+      this.suspVel -= Math.min(18, impactSpd * 0.45);
+      const dmgHit = this.damageSystem.applyImpact(impactSpd, locX, locZ, new Vector3(hitWorldX, this.carPos.y + 0.5, hitWorldZ));
+      if (dmgHit) {
+        this.camShake = Math.min(0.42, this.camShake + dmgHit.severity * 0.36);
+        this.audio.playCollisionImpact(dmgHit.severity, dmgHit.glassShattered || dmgHit.lightBroken);
+        if (dmgHit.severity > 0.35) {
+          this.showNotice(dmgHit.lightBroken ? `${dmgHit.zone.toUpperCase()} IMPACT • LIGHT BROKEN` : `IMPACT — ${dmgHit.zone.toUpperCase()} DAMAGE`, 2.0);
+        }
+      }
     }
 
     // Dynamic Suspension Spring-Damper over elevation & bridge crests!
@@ -1240,6 +1312,39 @@ export class ViceCoastEngine {
     const targetRoll = -this.steerAngle * Math.min(1, Math.abs(this.speed) / 18) * 0.095 * suspRollScale;
     this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 8.5);
     this.roll += (targetRoll - this.roll) * Math.min(1, dt * 7.5);
+
+    // Update Racing System FIRST so Player <-> Rival anti-tunneling impulses apply before rendering
+    const speedKmh = totalSpeed * 3.6;
+    const raceHits = this.raceSystem.update(
+      dt,
+      this.carPos.x,
+      this.carPos.z,
+      this.carYaw,
+      this.velX,
+      this.velZ,
+      speedKmh,
+      this.driftAngleDeg,
+      this.totalTime
+    );
+    for (const hit of raceHits) {
+      this.carPos.x += hit.pushX;
+      this.carPos.z += hit.pushZ;
+      this.velX += hit.dvx;
+      this.velZ += hit.dvz;
+      this.speed = this.velX * nFwdX + this.velZ * nFwdZ;
+      const dHit = this.damageSystem.applyImpact(
+        hit.impactSpeedMs,
+        hit.localX,
+        hit.localZ,
+        new Vector3(hit.hitX, hit.hitY, hit.hitZ)
+      );
+      if (dHit) {
+        this.camShake = Math.min(0.45, this.camShake + dHit.severity * 0.34);
+        this.audio.playCollisionImpact(dHit.severity, dHit.glassShattered || dHit.lightBroken);
+      } else if (hit.impactSpeedMs > 1.5) {
+        this.audio.playCollisionImpact(Math.min(0.3, hit.impactSpeedMs * 0.05), false);
+      }
+    }
 
     this.car.root.position.set(this.carPos.x, this.carPos.y + this.suspY * 0.45, this.carPos.z);
     this.car.root.rotation.y = this.carYaw;
@@ -1284,8 +1389,7 @@ export class ViceCoastEngine {
       else this.car.steeringWheel.rotation.z = swRot;
     }
 
-    // Per-car Gearbox & Shift Dip
-    const speedKmh = totalSpeed * 3.6;
+    // Per-car Gearbox & Shift Dip (upshift & downshift throttle-blip audio!)
     const gearBands = spec.gears;
     let g = 1;
     if (this.speed < -0.5) {
@@ -1296,21 +1400,25 @@ export class ViceCoastEngine {
       }
     }
     if (g !== this.gear && g > 0 && this.gear > 0) {
-      this.shiftDip = 0.35;
-      this.audio.playGearShift();
+      const isDownshift = g < this.gear;
+      this.shiftDip = isDownshift ? 0.14 : 0.35;
+      this.audio.playGearShift(isDownshift);
     }
     this.gear = g;
     this.shiftDip = Math.max(0, this.shiftDip - dt * 2.2);
     const gMin = g === 0 ? 0 : gearBands[g - 1];
     const gMax = g === 0 ? 50 : gearBands[g] || 380;
     const frac = Math.max(0, Math.min(1, (speedKmh - gMin) / Math.max(10, gMax - gMin)));
-    this.rpm = (1100 + frac * 7600 + (inp.throttle > 0.1 && speedKmh < 3 ? 2200 : 0)) * (1 - this.shiftDip * 0.25);
+    this.rpm = (1100 + frac * (spec.redlineRpm - 1200) + (inp.throttle > 0.1 && speedKmh < 3 ? 2200 : 0)) * (1 - this.shiftDip * 0.25);
 
     const braking = inp.brake > 0.08 && this.speed > 0.5;
-    this.car.setLights(this.headlightsOn, braking, usingNitro ? 1 : 0);
-
-    // Update Racing System
-    this.raceSystem.update(dt, this.carPos.x, this.carPos.z, speedKmh, this.driftAngleDeg, this.totalTime);
+    this.car.setLights(this.headlightsOn, braking, usingNitro ? 1 : 0, {
+      hlLeftOk: dmgMul.headlightLeftOk,
+      hlRightOk: dmgMul.headlightRightOk,
+      tlOk: dmgMul.taillightLeftOk || dmgMul.taillightRightOk,
+      flicker: dmgMul.headlightFlicker,
+    });
+    this.damageSystem.update(this.carPos, this.carYaw, totalSpeed, this.totalTime);
 
     // Rain, wet spray & drift tire smoke particles
     if (this.rainSystem && this.rainEnabled) {
@@ -1414,19 +1522,38 @@ export class ViceCoastEngine {
       if (Math.abs(this.mousePitchOffset) < 0.002) this.mousePitchOffset = 0;
     }
 
-    // Update cameras
+    // Decay collision camera shake smoothly
+    if (this.camShake > 0.001) {
+      this.camShake *= Math.exp(-dt * 11.0);
+    } else {
+      this.camShake = 0;
+    }
+
+    // Update cameras — LOCKED follow distance, height & FOV (NO speed-based zoom-out!)
     if (this.scene.activeCamera === this.chaseCam) {
       const lookYaw = this.carYaw + this.mouseYawOffset;
       const lookFwdX = Math.sin(lookYaw);
       const lookFwdZ = Math.cos(lookYaw);
-      const dist = Math.max(4.0, Math.min(11.5, 6.2 + Math.min(1.6, speedKmh / 160) + this.chaseDistOffset));
-      const height = Math.max(1.25, Math.min(4.6, 2.08 + Math.min(0.4, speedKmh / 240) + this.mousePitchOffset * 2.4));
+      const dist = Math.max(4.0, Math.min(11.5, 6.2 + this.chaseDistOffset));
+      const height = Math.max(1.25, Math.min(4.6, 2.08 + this.mousePitchOffset * 2.4));
+      const shakeX = this.camShake > 0 ? (Math.random() - 0.5) * this.camShake : 0;
+      const shakeY = this.camShake > 0 ? (Math.random() - 0.5) * this.camShake * 0.7 : 0;
       const desired = new Vector3(
-        this.carPos.x - lookFwdX * dist,
-        this.carPos.y + height,
+        this.carPos.x - lookFwdX * dist + shakeX,
+        this.carPos.y + height + shakeY,
         this.carPos.z - lookFwdZ * dist
       );
-      this.chaseCamPos = Vector3.Lerp(this.chaseCamPos, desired, Math.min(1, dt * (this.mouseDragging ? 14.0 : 6.5)));
+      this.chaseCamPos = Vector3.Lerp(this.chaseCamPos, desired, Math.min(1, dt * (this.mouseDragging ? 18.0 : 14.0)));
+      // Clamp horizontal distance rigidly so hard acceleration never stretches camera lag
+      const offX = this.chaseCamPos.x - this.carPos.x;
+      const offZ = this.chaseCamPos.z - this.carPos.z;
+      const curHoriz = Math.hypot(offX, offZ) || dist;
+      if (Math.abs(curHoriz - dist) > 0.02) {
+        const s = dist / curHoriz;
+        this.chaseCamPos.x = this.carPos.x + offX * s;
+        this.chaseCamPos.z = this.carPos.z + offZ * s;
+      }
+      this.chaseCamPos.y = desired.y;
       this.chaseCam.position.copyFrom(this.chaseCamPos);
       this.chaseCam.setTarget(
         new Vector3(
@@ -1435,7 +1562,7 @@ export class ViceCoastEngine {
           this.carPos.z + lookFwdZ * 6.5
         )
       );
-      this.chaseCam.fov = 0.88 + Math.min(0.28, speedKmh / 340);
+      this.chaseCam.fov = 0.88;
     } else if (this.scene.activeCamera === this.cockpitCam) {
       const anchorWorld = this.car.cockpitAnchor.getAbsolutePosition();
       const headYaw = this.carYaw + Math.max(-1.1, Math.min(1.1, this.mouseYawOffset));
@@ -1602,6 +1729,37 @@ export class ViceCoastEngine {
       setCustomization: (patch) => this.applyGarageCustomization(patch),
       buyCar: (carId) => this.buyCar(carId),
       buyUpgrade: (key) => this.buyUpgrade(key),
+      repairCar: () => this.repairCar(),
+      simulateImpact: (speedMs, localX, localZ) => {
+        const hitPos = new Vector3(this.carPos.x + localX, this.carPos.y + 0.6, this.carPos.z + localZ);
+        const hit = this.damageSystem.applyImpact(speedMs, localX, localZ, hitPos);
+        if (hit) {
+          this.camShake = Math.min(0.42, this.camShake + hit.severity * 0.36);
+          this.audio.playCollisionImpact(hit.severity, hit.glassShattered || hit.lightBroken);
+        }
+        this.emitSnapshot(true);
+      },
+      getChaseCamMetrics: () => {
+        const dist = Math.hypot(this.chaseCam.position.x - this.carPos.x, this.chaseCam.position.z - this.carPos.z);
+        const height = this.chaseCam.position.y - this.carPos.y;
+        return {
+          dist: Number(dist.toFixed(3)),
+          height: Number(height.toFixed(3)),
+          fov: Number(this.chaseCam.fov.toFixed(3)),
+          speedKmh: Math.round(Math.hypot(this.velX, this.velZ) * 3.6),
+        };
+      },
+      getRaceRivalPositions: () => this.raceSystem.getStatus(this.carPos.x, this.carPos.z).rivals.map((r) => ({ name: r.name, x: r.x, z: r.z })),
+      setCarPose: (x, z, yaw, vx = 0, vz = 0) => {
+        const surf = sampleWorldSurface(x, z);
+        this.carPos.set(x, surf.y, z);
+        this.carYaw = yaw;
+        this.velX = vx;
+        this.velZ = vz;
+        this.speed = vx * Math.sin(yaw) + vz * Math.cos(yaw);
+        this.car.root.position.copyFrom(this.carPos);
+        this.car.root.rotation.y = this.carYaw;
+      },
       startRace: (id) => this.startRace(id),
       abortRace: () => this.abortRace(),
       getStats: () => this.buildSnapshot(true),
@@ -1694,6 +1852,11 @@ export class ViceCoastEngine {
       gpsWaypoint: this.gpsWaypoint,
       activeAudioLabel: this.audio.getActiveAudioLabel(),
       eventNotice: this.eventNotice,
+      damage: this.damageSystem ? this.damageSystem.getState() : {
+        overall: 100, front: 100, rear: 100, left: 100, right: 100, engine: 100, suspension: 100,
+        brokenHeadlightLeft: false, brokenHeadlightRight: false, brokenTaillightLeft: false, brokenTaillightRight: false,
+        windshieldCrack: 0, repairCost: 0,
+      },
     };
   }
 
@@ -1703,6 +1866,7 @@ export class ViceCoastEngine {
 
   public dispose(): void {
     this.disposed = true;
+    this.damageSystem?.dispose();
     this.audio.dispose();
     this.scene?.dispose();
     this.engine?.dispose();

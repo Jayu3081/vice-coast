@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Car, Check, Lock, Palette, Volume2, Wrench, X } from 'lucide-react';
+import { Car, Check, Lock, Palette, ShieldAlert, Volume2, Wrench, X } from 'lucide-react';
 import {
   BODYKIT_OPTIONS,
   CALIPER_SWATCHES,
@@ -7,30 +7,37 @@ import {
   CAR_MAP,
   createDefaultCustomization,
   getEffectiveStats,
+  PENDING_BRAND_SLOTS,
+  SHOWROOM_BRANDS,
   SPOILER_OPTIONS,
   UPGRADE_DEFS,
   WHEEL_FINISHES,
 } from '../game/carCatalog';
 import {
   CAR_PAINT_PRESETS,
+  type CarBrand,
   type CarCustomization,
   type CarId,
   type ProgressionState,
   type UpgradeKey,
+  type VehicleDamageState,
 } from '../types';
 
 interface Props {
   progression: ProgressionState;
   previewCarId: CarId;
+  damage: VehicleDamageState;
   onClose: () => void;
   onPreviewCar: (id: CarId) => void;
   onBuyCar: (id: CarId) => void;
   onCustomize: (patch: Partial<CarCustomization>) => void;
   onBuyUpgrade: (key: UpgradeKey) => void;
+  onRepairCar: () => void;
   onRevEngine: (active: boolean) => void;
 }
 
 type GarageTab = 'cars' | 'style' | 'tuning';
+type BrandFilter = 'all' | CarBrand;
 
 function StatBar({ label, value, max = 100, suffix = '' }: { label: string; value: number; max?: number; suffix?: string }) {
   return (
@@ -50,19 +57,27 @@ function StatBar({ label, value, max = 100, suffix = '' }: { label: string; valu
 export function GarageModal({
   progression,
   previewCarId,
+  damage,
   onClose,
   onPreviewCar,
   onBuyCar,
   onCustomize,
   onBuyUpgrade,
+  onRepairCar,
   onRevEngine,
 }: Props) {
   const [tab, setTab] = useState<GarageTab>('cars');
+  const [brandFilter, setBrandFilter] = useState<BrandFilter>('all');
   const spec = CAR_MAP[previewCarId];
   const custom = progression.customizations[previewCarId] || createDefaultCustomization(previewCarId);
   const owned = progression.ownedCars.includes(previewCarId);
   const locked = progression.level < spec.unlockLevel;
   const stats = getEffectiveStats(spec, custom);
+  const filteredCars = brandFilter === 'all' ? CAR_CATALOG : CAR_CATALOG.filter((c) => c.brand === brandFilter);
+  const pendingSlots =
+    brandFilter === 'all'
+      ? PENDING_BRAND_SLOTS
+      : PENDING_BRAND_SLOTS.filter((s) => s.brand === brandFilter);
 
   return (
     <div className="vc-garage-overlay" id="garage-showroom-ui">
@@ -71,7 +86,7 @@ export function GarageModal({
         <div className="vc-garage-head">
           <div>
             <div className="vc-panel-label" style={{ marginBottom: 2 }}>VICE COAST SHOWROOM</div>
-            <div className="vc-garage-title">LUXURY GARAGE</div>
+            <div className="vc-garage-title">HYPERCAR VAULT</div>
           </div>
           <div className="vc-garage-cash">
             <span className="vc-cash-val">${progression.money.toLocaleString()}</span>
@@ -94,7 +109,19 @@ export function GarageModal({
         <div className="vc-garage-scroll">
           {tab === 'cars' && (
             <div className="vc-car-list">
-              {CAR_CATALOG.map((c) => {
+              <div className="vc-brand-pills" role="group" aria-label="Brand Filter">
+                {SHOWROOM_BRANDS.map((b) => (
+                  <button
+                    key={b.id}
+                    id={`gbrand-${b.id}`}
+                    className={`vc-brand-pill ${brandFilter === b.id ? 'active' : ''}`}
+                    onClick={() => setBrandFilter(b.id)}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </div>
+              {filteredCars.map((c) => {
                 const isOwned = progression.ownedCars.includes(c.id);
                 const isSelected = progression.selectedCarId === c.id;
                 const isActive = previewCarId === c.id;
@@ -108,9 +135,10 @@ export function GarageModal({
                   >
                     <div className="vc-car-card-top">
                       <div>
+                        <div className="vc-car-brand-tag">{c.brand.toUpperCase()}</div>
                         <div className="vc-car-name">{c.name}</div>
                         <div className="vc-car-sub">
-                          {c.inspiredBy} • {c.category}
+                          {c.engineConfigLabel} • {c.category}
                         </div>
                       </div>
                       <div className={`vc-car-badge ${isSelected ? 'owned' : isOwned ? 'owned' : isLocked ? 'locked' : 'buy'}`}>
@@ -120,6 +148,16 @@ export function GarageModal({
                   </button>
                 );
               })}
+              {pendingSlots.map((slot) => (
+                <div key={slot.brand} id={`gslot-${slot.brand}`} className="vc-slot-card">
+                  <div className="vc-car-brand-tag" style={{ color: '#38bdf8' }}>
+                    {slot.brand.toUpperCase()} • LICENSED GLB SLOT READY
+                  </div>
+                  <div className="vc-car-name" style={{ fontSize: 12 }}>{slot.plannedName}</div>
+                  <div className="vc-car-sub" style={{ marginTop: 2 }}>{slot.engineLabel}</div>
+                  <div className="vc-slot-note">{slot.note}</div>
+                </div>
+              ))}
             </div>
           )}
 
@@ -272,6 +310,37 @@ export function GarageModal({
         </div>
 
         <div className="vc-garage-credit">{spec.licenseCredit}</div>
+
+        {/* Vehicle Damage Status & Repair Button */}
+        <div className={`vc-repair-box ${damage.overall < 100 ? 'damaged' : ''}`} id="garage-damage-panel">
+          <div className="vc-repair-head">
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <ShieldAlert size={12} color={damage.overall < 100 ? '#f87171' : '#4ade80'} />
+              INTEGRITY {damage.overall}%
+            </span>
+            <span className="vc-repair-zones">
+              F:{damage.front} R:{damage.rear} E:{damage.engine} S:{damage.suspension}
+            </span>
+          </div>
+          {(damage.brokenHeadlightLeft || damage.brokenHeadlightRight || damage.brokenTaillightLeft || damage.brokenTaillightRight || damage.windshieldCrack > 0) && (
+            <div className="vc-repair-issues">
+              {damage.brokenHeadlightLeft || damage.brokenHeadlightRight ? 'Headlight Broken • ' : ''}
+              {damage.brokenTaillightLeft || damage.brokenTaillightRight ? 'Taillight Broken • ' : ''}
+              {damage.windshieldCrack > 0 ? `Glass Crack Lv.${damage.windshieldCrack}` : ''}
+            </div>
+          )}
+          <button
+            id="garage-repair-btn"
+            className="vc-repair-btn"
+            disabled={damage.overall >= 100 && damage.repairCost === 0}
+            onClick={onRepairCar}
+          >
+            <Wrench size={12} />
+            {damage.repairCost > 0
+              ? `REPAIR VEHICLE ($${damage.repairCost.toLocaleString()})`
+              : 'VEHICLE PRISTINE (100%)'}
+          </button>
+        </div>
 
         {!owned ? (
           <button

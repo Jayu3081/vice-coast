@@ -48,6 +48,7 @@ export interface HeroCarRig {
   wheelSpinRear: TransformNode[];
   wheelbaseM: number;
   trackWidthM: number;
+  boundsSize: { width: number; height: number; length: number };
   bodyMaterials: PBRMaterial[];
   rimMaterials: PBRMaterial[];
   caliperMaterials: PBRMaterial[];
@@ -65,7 +66,12 @@ export interface HeroCarRig {
   setCaliperColor: (hex: string) => void;
   setSpoiler: (id: SpoilerId) => void;
   setBodyKit: (id: BodyKitId) => void;
-  setLights: (headlightsOn: boolean, braking: boolean, boost?: number) => void;
+  setLights: (
+    headlightsOn: boolean,
+    braking: boolean,
+    boost?: number,
+    dmg?: { hlLeftOk?: boolean; hlRightOk?: boolean; tlOk?: boolean; flicker?: boolean }
+  ) => void;
   setEnvironmentBoost: (intensity: number) => void;
   setWetness: (wet: number) => void;
   dispose: () => void;
@@ -730,6 +736,7 @@ export async function loadVehicle(
     wheelSpinRear,
     wheelbaseM,
     trackWidthM,
+    boundsSize: { width: finalBounds.size.x, height: finalBounds.size.y, length: finalBounds.size.z },
     bodyMaterials,
     rimMaterials,
     caliperMaterials,
@@ -747,11 +754,16 @@ export async function loadVehicle(
     setCaliperColor,
     setSpoiler,
     setBodyKit,
-    setLights: (headlightsOn: boolean, braking: boolean, boost = 0) => {
-      headlightMat.emissiveIntensity = headlightsOn ? 3.2 : 0.45;
-      hlLeft.intensity = headlightsOn ? 26 + boost * 10 : 0;
-      hlRight.intensity = headlightsOn ? 26 + boost * 10 : 0;
-      taillightMat.emissiveIntensity = braking ? 5.0 : headlightsOn ? 2.1 : 0.55;
+    setLights: (headlightsOn: boolean, braking: boolean, boost = 0, dmg) => {
+      const hlLeftOk = dmg?.hlLeftOk ?? true;
+      const hlRightOk = dmg?.hlRightOk ?? true;
+      const tlOk = dmg?.tlOk ?? true;
+      const flick = dmg?.flicker ? 0.25 : 1.0;
+      const anyHl = hlLeftOk || hlRightOk;
+      headlightMat.emissiveIntensity = headlightsOn && anyHl ? 3.2 * (hlLeftOk && hlRightOk ? 1 : 0.55) * flick : anyHl ? 0.45 : 0.02;
+      hlLeft.intensity = headlightsOn && hlLeftOk ? (26 + boost * 10) * flick : 0;
+      hlRight.intensity = headlightsOn && hlRightOk ? (26 + boost * 10) * flick : 0;
+      taillightMat.emissiveIntensity = !tlOk ? 0.04 : braking ? 5.0 : headlightsOn ? 2.1 : 0.55;
     },
     setEnvironmentBoost: (intensity: number) => {
       bodyMaterial.environmentIntensity = intensity;

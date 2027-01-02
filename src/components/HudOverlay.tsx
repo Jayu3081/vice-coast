@@ -388,9 +388,17 @@ export function HudOverlay({
       {/* Live GTA 6-style Perspective GPS Minimap */}
       <Minimap telemetry={telemetry} race={race} gpsWaypoint={gpsWaypoint} onTeleport={onTeleport} onSetWaypoint={onSetWaypoint} />
 
-      {/* Speedometer Cluster w/ ABS, DRIFT & NOS Fuel */}
+      {/* Speedometer Cluster w/ ABS, DRIFT, DMG & NOS Fuel */}
       <div className="vc-speedo" id="speedometer">
         <div className="vc-speedo-badges">
+          {snapshot.damage.overall < 100 && (
+            <span
+              id="hud-damage-badge"
+              className={`vc-mini-badge ${snapshot.damage.overall < 45 ? 'dmg-crit' : 'dmg-warn'}`}
+            >
+              DMG {100 - snapshot.damage.overall}%
+            </span>
+          )}
           {telemetry.absActive && <span className="vc-mini-badge abs">ABS</span>}
           {telemetry.drifting && <span className="vc-mini-badge drift">DRIFT {telemetry.driftAngleDeg}°</span>}
           <span className="vc-mini-badge nos">NOS {Math.round(telemetry.nitroFuel * 100)}%</span>

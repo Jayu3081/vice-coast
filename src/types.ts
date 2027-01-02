@@ -24,6 +24,8 @@ export interface DistrictInfo {
   color: string;
 }
 
+export type CarBrand = 'lamborghini' | 'progen' | 'bugatti' | 'pagani' | 'legacy';
+
 export type CarId =
   | 'ferrari458'
   | 'silviaS15'
@@ -33,7 +35,23 @@ export type CarId =
   | 'centenario'
   | 'mclarenP1';
 
-export type EngineSoundType = 'v8' | 'v10' | 'v12' | 'flat6' | 'inline6' | 'hybrid';
+export type EngineSoundType = 'v8' | 'v10' | 'v12' | 'w16' | 'flat6' | 'inline6' | 'hybrid';
+
+export interface VehicleDamageState {
+  overall: number; // 0..100 (100 = pristine)
+  front: number; // 0..100
+  rear: number; // 0..100
+  left: number; // 0..100
+  right: number; // 0..100
+  engine: number; // 0..100
+  suspension: number; // 0..100
+  brokenHeadlightLeft: boolean;
+  brokenHeadlightRight: boolean;
+  brokenTaillightLeft: boolean;
+  brokenTaillightRight: boolean;
+  windshieldCrack: number; // 0..3
+  repairCost: number;
+}
 
 export type WheelFinishId = 'silver' | 'gold' | 'obsidian' | 'bronze' | 'carbon';
 export type SpoilerId = 'stock' | 'ducktail' | 'gt3' | 'hyper';
@@ -61,6 +79,7 @@ export interface CarCustomization {
 
 export interface CarSpec {
   id: CarId;
+  brand: CarBrand;
   name: string;
   inspiredBy: string;
   category: 'Exotic' | 'Drift' | 'Tuner' | 'Classic Turbo' | 'Supercar' | 'Hypercar';
@@ -260,6 +279,7 @@ export interface ViceCoastSnapshot {
   gpsWaypoint: [number, number] | null;
   activeAudioLabel: string;
   eventNotice: string | null;
+  damage: VehicleDamageState;
 }
 
 export const JAYU_YOUTUBE_URL = 'https://youtube.com/@jayugaming07?si=w1BmTJuivIXi8JIR';

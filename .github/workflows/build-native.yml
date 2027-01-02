@@ -40,8 +40,8 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android"
               package="com.jayugaming.vicecoast"
-              android:versionCode="2"
-              android:versionName="2.0.1">
+              android:versionCode="3"
+              android:versionName="3.0.0">
               <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
               <uses-feature android:glEsVersion="0x00030000" android:required="true" />
               <uses-permission android:name="android.permission.INTERNET" />
@@ -90,9 +90,9 @@ jobs:
             -dname "CN=JAYU GAMING, OU=Vice Coast, O=JAYU GAMING, L=Mumbai, S=MH, C=IN"
           "$BUILD_TOOLS/apksigner" sign \
             --ks "$WORK/vc.keystore" --ks-pass pass:vicecoast123 --key-pass pass:vicecoast123 \
-            --out "release-android/ViceCoast-Offline-v2.0.1.apk" "$WORK/aligned.apk"
-          "$BUILD_TOOLS/apksigner" verify "release-android/ViceCoast-Offline-v2.0.1.apk"
-          ls -lh "release-android/ViceCoast-Offline-v2.0.1.apk"
+            --out "release-android/ViceCoast-Offline-v3.0.0.apk" "$WORK/aligned.apk"
+          "$BUILD_TOOLS/apksigner" verify "release-android/ViceCoast-Offline-v3.0.0.apk"
+          ls -lh "release-android/ViceCoast-Offline-v3.0.0.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: ViceCoast-Android-Offline-APK
@@ -111,7 +111,7 @@ jobs:
       - name: Package Windows offline executable (Electron)
         run: |
           npm install --no-save electron electron-builder
-          npx electron-builder --win portable nsis --publish never --config.appId=com.jayugaming.vicecoast --config.productName="VICE COAST" --config.directories.output=release-win --config.files="dist/**/*" --config.files="electron/**/*" --config.extraMetadata.main="electron/main.cjs" --config.win.icon="electron/icon.png" --config.extraMetadata.version="2.0.1"
+          npx electron-builder --win portable nsis --publish never --config.appId=com.jayugaming.vicecoast --config.productName="VICE COAST" --config.directories.output=release-win --config.files="dist/**/*" --config.files="electron/**/*" --config.extraMetadata.main="electron/main.cjs" --config.win.icon="electron/icon.png" --config.extraMetadata.version="3.0.0"
           Get-ChildItem release-win/*.exe | Select-Object Name, Length
       - uses: actions/upload-artifact@v4
         with:
@@ -134,5 +134,5 @@ jobs:
           ls -lh dist-release/*/*
           gh release create "$TAG" dist-release/*/* -R "$GITHUB_REPOSITORY" \
             --title "VICE COAST: Billionaire Underground $TAG" \
-            --notes "Three complete versions: Online HTTPS Web App (https://jayu3081.github.io/vice-coast/), Offline Signed Android APK (bundled assets + 69 CC BY 3.0 engine loops), and Offline Windows x64 Portable & Installer EXEs." \
+            --notes "v3.0.0 Major Upgrade: Locked chase camera (zero speed zoom-out), 4-substep anti-tunneling race collisions + overtaking AI, 6-zone vehicle damage & Garage repair, Studio DSP Lamborghini V12 + per-car audio (short buzzing loops removed), exclusive Brand Showroom (Lamborghini, Progen, Bugatti & Pagani licensed GLB slots, Legacy preserved), crisp 1024x1024 HD PBR facades on desktop (512x512 VRAM-safe mobile). Live site: https://jayu3081.github.io/vice-coast/" \
             || gh release upload "$TAG" dist-release/*/* -R "$GITHUB_REPOSITORY" --clobber

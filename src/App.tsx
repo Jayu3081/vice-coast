@@ -105,6 +105,21 @@ const INITIAL_SNAP: ViceCoastSnapshot = {
   gpsWaypoint: null,
   activeAudioLabel: '',
   eventNotice: null,
+  damage: {
+    overall: 100,
+    front: 100,
+    rear: 100,
+    left: 100,
+    right: 100,
+    engine: 100,
+    suspension: 100,
+    brokenHeadlightLeft: false,
+    brokenHeadlightRight: false,
+    brokenTaillightLeft: false,
+    brokenTaillightRight: false,
+    windshieldCrack: 0,
+    repairCost: 0,
+  },
 };
 
 type AppPhase = 'welcome' | 'loading' | 'playing';
@@ -312,11 +327,13 @@ export function App() {
         <GarageModal
           progression={snap.progression}
           previewCarId={snap.garagePreviewCarId}
+          damage={snap.damage}
           onClose={handleCloseGarage}
           onPreviewCar={handlePreviewCar}
           onBuyCar={handleBuyCar}
           onCustomize={handleCustomize}
           onBuyUpgrade={handleBuyUpgrade}
+          onRepairCar={() => engineRef.current?.repairCar()}
           onRevEngine={handleGarageRev}
         />
       )}
