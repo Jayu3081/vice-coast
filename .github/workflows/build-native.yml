@@ -40,8 +40,8 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android"
               package="com.jayugaming.vicecoast"
-              android:versionCode="4"
-              android:versionName="3.1.0">
+              android:versionCode="5"
+              android:versionName="3.2.0">
               <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
               <uses-feature android:glEsVersion="0x00030000" android:required="true" />
               <uses-permission android:name="android.permission.INTERNET" />
@@ -90,9 +90,9 @@ jobs:
             -dname "CN=JAYU GAMING, OU=Vice Coast, O=JAYU GAMING, L=Mumbai, S=MH, C=IN"
           "$BUILD_TOOLS/apksigner" sign \
             --ks "$WORK/vc.keystore" --ks-pass pass:vicecoast123 --key-pass pass:vicecoast123 \
-            --out "release-android/ViceCoast-Offline-v3.1.0.apk" "$WORK/aligned.apk"
-          "$BUILD_TOOLS/apksigner" verify "release-android/ViceCoast-Offline-v3.1.0.apk"
-          ls -lh "release-android/ViceCoast-Offline-v3.1.0.apk"
+            --out "release-android/ViceCoast-Offline-v3.2.0.apk" "$WORK/aligned.apk"
+          "$BUILD_TOOLS/apksigner" verify "release-android/ViceCoast-Offline-v3.2.0.apk"
+          ls -lh "release-android/ViceCoast-Offline-v3.2.0.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: ViceCoast-Android-Offline-APK
@@ -111,7 +111,7 @@ jobs:
       - name: Package Windows offline executable (Electron)
         run: |
           npm install --no-save electron electron-builder
-          npx electron-builder --win portable nsis --publish never --config.appId=com.jayugaming.vicecoast --config.productName="VICE COAST" --config.directories.output=release-win --config.files="dist/**/*" --config.files="electron/**/*" --config.extraMetadata.main="electron/main.cjs" --config.win.icon="electron/icon.png" --config.extraMetadata.version="3.1.0"
+          npx electron-builder --win portable nsis --publish never --config.appId=com.jayugaming.vicecoast --config.productName="VICE COAST" --config.directories.output=release-win --config.files="dist/**/*" --config.files="electron/**/*" --config.extraMetadata.main="electron/main.cjs" --config.win.icon="electron/icon.png" --config.extraMetadata.version="3.2.0"
           Get-ChildItem release-win/*.exe | Select-Object Name, Length
       - uses: actions/upload-artifact@v4
         with:
@@ -134,5 +134,5 @@ jobs:
           ls -lh dist-release/*/*
           gh release create "$TAG" dist-release/*/* -R "$GITHUB_REPOSITORY" \
             --title "VICE COAST: Billionaire Underground $TAG" \
-            --notes "v3.1.0 Update: First-person cockpit camera lag/zoom/pitch fix (0.000 drift 0→251+ km/h), locked chase camera, 8-substep swept anti-tunneling race collisions + centerline-relative AI overtaking, user-supplied lambo.zip audio (7.16s Urus MP3 wired to Centenario), real CC BY 3.0 Bugatti Chiron W16 / Pagani Huayra TT-V12 / Lamborghini SVJ Novitec packs, city PBR promenade & lifeguard/shelter overhaul, tuned sunset/night lighting, frosted-glass minimap & mobile HUD overlap fix. Live site: https://jayu3081.github.io/vice-coast/" \
+            --notes "v3.2.0 Release: 4-wave tropical ocean GLSL shader (FBM micro-normals, shallow caustics, subsurface turquoise glow, multi-island surf foam, lowered ocean plane to prevent wave clipping), Starlight Marina clubhouse architectural upgrade (bronze columns, pergola louvers, clear balustrade, VIP canopy) + detailed superyachts (navy waterline stripes, teak swim decks, radar wings, nav lights), Palms Key luxury villas (reflective arch glass, balconies, privacy slats, dry-deck cabana pergolas, glowing pool coping), Vice International Airport terminal (canopy, steel V-struts, skylights, ATC gallery & radome, sign atop canopy), plus honest per-car audio status labels and all v3.1.0 fixes (locked cockpit/chase cameras, 8-substep swept race collisions, lambo.zip audio, CC BY 3.0 Chiron/Huayra/SVJ). Live site: https://jayu3081.github.io/vice-coast/" \
             || gh release upload "$TAG" dist-release/*/* -R "$GITHUB_REPOSITORY" --clobber

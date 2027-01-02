@@ -141,7 +141,7 @@ Effect.ShadersStore['viceSkyFragmentShader'] = `
   }
 `;
 
-// ---------- 3D Animated Tropical Ocean Shader ----------
+// ---------- 3D Animated Tropical Ocean Shader (4-Wave Gerstner + SSS + Caustics + Multi-Island Foam) ----------
 Effect.ShadersStore['viceOceanVertexShader'] = `
   precision highp float;
   attribute vec3 position;
@@ -150,16 +150,21 @@ Effect.ShadersStore['viceOceanVertexShader'] = `
   uniform float uTime;
   varying vec3 vWorldPos;
   varying vec3 vNormal;
+  varying float vWaveH;
 
   void main() {
     vec3 p = position;
-    float w1 = sin(p.x * 0.12 + p.z * 0.08 + uTime * 1.25) * 0.22;
-    float w2 = sin(p.x * 0.26 - p.z * 0.18 + uTime * 1.95) * 0.10;
-    float w3 = cos(p.x * 0.06 + p.z * 0.14 - uTime * 0.85) * 0.24;
-    p.y += w1 + w2 + w3;
-    float dx = cos(p.x * 0.12 + p.z * 0.08 + uTime * 1.25) * 0.026 + cos(p.x * 0.26 - p.z * 0.18 + uTime * 1.95) * 0.026;
-    float dz = cos(p.x * 0.12 + p.z * 0.08 + uTime * 1.25) * 0.018 - cos(p.x * 0.26 - p.z * 0.18 + uTime * 1.95) * 0.018;
-    vNormal = normalize(vec3(-dx * 3.0, 1.0, -dz * 3.0));
+    // 4 non-aligned directional ocean swells for organic non-repeating motion
+    float ph1 = p.x * 0.085 + p.z * 0.055 + uTime * 1.15;
+    float ph2 = p.x * 0.19 - p.z * 0.135 + uTime * 1.72;
+    float ph3 = p.x * 0.048 - p.z * 0.115 - uTime * 0.82;
+    float ph4 = p.x * 0.31 + p.z * 0.24 - uTime * 2.25;
+    float h = sin(ph1) * 0.22 + sin(ph2) * 0.11 + cos(ph3) * 0.26 + sin(ph4) * 0.05;
+    p.y += h;
+    vWaveH = h;
+    float dx = cos(ph1) * 0.085 * 0.22 + cos(ph2) * 0.19 * 0.11 - sin(ph3) * 0.048 * 0.26 + cos(ph4) * 0.31 * 0.05;
+    float dz = cos(ph1) * 0.055 * 0.22 - cos(ph2) * 0.135 * 0.11 + sin(ph3) * 0.115 * 0.26 + cos(ph4) * 0.24 * 0.05;
+    vNormal = normalize(vec3(-dx * 3.8, 1.0, -dz * 3.8));
     vec4 wp = world * vec4(p, 1.0);
     vWorldPos = wp.xyz;
     gl_Position = worldViewProjection * vec4(p, 1.0);
@@ -170,6 +175,7 @@ Effect.ShadersStore['viceOceanFragmentShader'] = `
   precision highp float;
   varying vec3 vWorldPos;
   varying vec3 vNormal;
+  varying float vWaveH;
   uniform vec3 uCamPos;
   uniform vec3 uSunDir;
   uniform vec3 uSunColor;
@@ -186,43 +192,94 @@ Effect.ShadersStore['viceOceanFragmentShader'] = `
     return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
                mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
   }
+  float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+    for (int i = 0; i < 4; i++) {
+      v += a * noise(p);
+      p = rot * p * 2.04;
+      a *= 0.5;
+    }
+    return v;
+  }
 
   void main() {
-    vec2 ripUV1 = vWorldPos.xz * 0.22 + vec2(uTime * 0.16, -uTime * 0.11);
-    vec2 ripUV2 = vWorldPos.xz * 0.52 + vec2(-uTime * 0.13, uTime * 0.18);
-    float r1 = noise(ripUV1) - 0.5;
-    float r2 = noise(ripUV2) - 0.5;
-    vec3 N = normalize(vNormal + vec3((r1 + r2) * 0.20, 0.0, (r1 - r2) * 0.20));
+    float dist = length(vWorldPos.xz - uCamPos.xz);
+    float detailFade = 1.0 - smoothstep(140.0, 620.0, dist);
+
+    // Dual-layer FBM capillary ripples for crisp sunlit micro-glint
+    vec2 uvA = vWorldPos.xz * 0.16 + vec2(uTime * 0.14, -uTime * 0.10);
+    vec2 uvB = vWorldPos.xz * 0.42 + vec2(-uTime * 0.11, uTime * 0.16);
+    float eps = 0.35;
+    float hA = fbm(uvA);
+    float hAx = fbm(uvA + vec2(eps, 0.0));
+    float hAz = fbm(uvA + vec2(0.0, eps));
+    float hB = noise(uvB);
+    float hBx = noise(uvB + vec2(eps * 0.7, 0.0));
+    float hBz = noise(uvB + vec2(0.0, eps * 0.7));
+    vec3 microN = vec3(
+      ((hA - hAx) * 1.45 + (hB - hBx) * 0.75) * (0.35 + 0.65 * detailFade),
+      0.0,
+      ((hA - hAz) * 1.45 + (hB - hBz) * 0.75) * (0.35 + 0.65 * detailFade)
+    );
+    vec3 N = normalize(vNormal + microN);
 
     vec3 V = normalize(uCamPos - vWorldPos);
     vec3 L = normalize(-uSunDir);
     vec3 H = normalize(L + V);
     vec3 R = reflect(-V, N);
 
-    // Shallow turquoise water near mainland beach & bay channels
-    float nearMainland = smoothstep(32.0, 110.0, vWorldPos.x);
-    float nearMarina = smoothstep(18.0, 68.0, max(abs(vWorldPos.x - 232.0) - 60.0, 0.0));
-    float shallowFactor = clamp(nearMainland * nearMarina, 0.0, 1.0);
+    // Distance to mainland beach, Marina island, and Palms Key villa island
+    float dMain = max(0.0, vWorldPos.x - 32.0);
+    float dMarinaX = max(abs(vWorldPos.x - 232.0) - 66.0, 0.0);
+    float dMarinaZ = max(abs(vWorldPos.z - 105.0) - 153.0, 0.0);
+    float dMarina = length(vec2(dMarinaX, dMarinaZ));
+    float dVillaX = max(abs(vWorldPos.x - 273.0) - 111.0, 0.0);
+    float dVillaZ = max(abs(vWorldPos.z + 244.0) - 104.0, 0.0);
+    float dVilla = length(vec2(dVillaX, dVillaZ));
+    float shoreDist = min(dMain, min(dMarina, dVilla));
+    float shallowFactor = smoothstep(4.0, 92.0, shoreDist);
     vec3 waterBase = mix(uShallowColor, uDeepColor, shallowFactor);
 
-    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.0);
-    vec3 skyRefl = mix(uSkyHorizon, uSkyTop, clamp(R.y * 1.4, 0.0, 1.0));
-    vec3 col = mix(waterBase, skyRefl, clamp(0.20 + fresnel * 0.74, 0.0, 0.90));
+    // Animated shallow-water seabed caustics shimmer near coast & islands
+    float caust1 = abs(noise(vWorldPos.xz * 0.55 + vec2(uTime * 0.25, uTime * 0.18)) - 0.5);
+    float caust2 = abs(noise(vWorldPos.xz * 0.72 - vec2(uTime * 0.19, -uTime * 0.22)) - 0.5);
+    float caustics = (1.0 - smoothstep(0.0, 0.18, caust1 + caust2)) * (1.0 - shallowFactor) * detailFade;
+    waterBase += uShallowColor * caustics * 0.42;
 
-    float spec = pow(max(dot(N, H), 0.0), 210.0) * 2.4 + pow(max(dot(N, H), 0.0), 32.0) * 0.22;
-    col += uSunColor * spec;
+    // Backlit subsurface turquoise glow inside wave crests
+    float sss = pow(clamp(dot(V, -L + N * 0.55), 0.0, 1.0), 3.0) * smoothstep(-0.18, 0.36, vWaveH);
+    waterBase += mix(uShallowColor, vec3(0.10, 0.85, 0.78), 0.5) * sss * 0.48;
 
-    // White shoreline foam near beach edge
-    float foamBand = smoothstep(43.0, 32.0, vWorldPos.x + sin(vWorldPos.z * 0.18 + uTime * 1.3) * 2.2);
-    float foamNoise = noise(vWorldPos.xz * 0.65 + vec2(uTime * 0.2, 0.0));
-    float foam = foamBand * smoothstep(0.32, 0.70, foamNoise + foamBand * 0.45);
-    col = mix(col, mix(uSkyHorizon, vec3(0.95, 0.98, 1.0), 0.72), foam * 0.8);
+    // Accurate Schlick Fresnel (F0 = 0.02 for water) + zenith-horizon sky reflection
+    float ndv = max(dot(N, V), 0.0);
+    float fresnel = 0.02 + 0.98 * pow(1.0 - ndv, 4.5);
+    vec3 skyRefl = mix(uSkyHorizon, uSkyTop, clamp(pow(max(R.y, 0.0), 0.72), 0.0, 1.0));
+    vec3 col = mix(waterBase, skyRefl, clamp(fresnel * 0.88 + 0.08, 0.0, 0.94));
 
-    float dist = length(vWorldPos.xz - uCamPos.xz);
-    float fogF = smoothstep(380.0, 880.0, dist);
+    // Dual specular sun path (sharp glints + soft golden broad sheen)
+    float ndh = max(dot(N, H), 0.0);
+    float specSharp = pow(ndh, 380.0) * 3.1;
+    float specBroad = pow(ndh, 38.0) * 0.24;
+    col += uSunColor * (specSharp + specBroad);
+
+    // Multi-island & mainland lapping surf foam + gentle open-water crest whitecaps
+    float surfWave = sin(vWorldPos.z * 0.17 + uTime * 1.45) * 1.6 + sin(vWorldPos.x * 0.13 - uTime * 1.1) * 1.0;
+    float foamMain = smoothstep(13.5, 1.0, dMain + surfWave);
+    float foamIsland = smoothstep(9.0, 0.8, min(dMarina, dVilla) + surfWave * 0.65);
+    float foamBand = max(foamMain, foamIsland * 0.82);
+    float foamTex = fbm(vWorldPos.xz * 0.52 + vec2(uTime * 0.18, -uTime * 0.09));
+    float foam = foamBand * smoothstep(0.28, 0.68, foamTex + foamBand * 0.44);
+    float whitecap = smoothstep(0.32, 0.54, vWaveH + foamTex * 0.26) * 0.22 * detailFade;
+    vec3 foamCol = mix(uSkyHorizon, vec3(0.96, 0.99, 1.0), 0.78);
+    col = mix(col, foamCol, clamp(foam * 0.86 + whitecap, 0.0, 0.92));
+
+    // Atmospheric horizon distance haze
+    float fogF = smoothstep(360.0, 920.0, dist);
     col = mix(col, uSkyHorizon, fogF);
 
-    gl_FragColor = vec4(col, 0.95);
+    gl_FragColor = vec4(col, mix(0.86, 0.98, shallowFactor));
   }
 `;
 
@@ -332,7 +389,7 @@ export async function buildCoastalWorld(
   skyDome.material = skyMat;
 
   const ocean = MeshBuilder.CreateGround('tropical_ocean', { width: 1400, height: 1800, subdivisions: 64 }, scene);
-  ocean.position.set(520, -0.45, 0);
+  ocean.position.set(520, -0.78, 0);
   ocean.isPickable = false;
   const oceanMat = new ShaderMaterial(
     'vice_ocean_mat',
@@ -1685,10 +1742,64 @@ export async function buildCoastalWorld(
   clubAccent.position.set(228, 10.35, 45);
   clubAccent.parent = marinaChunk;
   clubAccent.material = makeNeonMat('neon_marina_club', '#2dd4bf', 1.0);
+  const hullNavy = new PBRMaterial('yacht_hull_navy', scene);
+  hullNavy.albedoColor = new Color3(0.06, 0.14, 0.25);
+  hullNavy.roughness = 0.18;
+  hullNavy.metallic = 0.22;
+  const navRed = makeNeonMat('nav_red', '#ef4444', 1.4);
+  const navGreen = makeNeonMat('nav_green', '#22c55e', 1.4);
+  const poolGlowMat = makeNeonMat('pool_cove_glow', '#22d3ee', 0.85);
+  const warmSoffitMat = makeNeonMat('marina_warm_soffit', '#ffd59c', 0.65);
+  const archGlassMat = new PBRMaterial('arch_clear_glass', scene);
+  archGlassMat.albedoColor = new Color3(0.08, 0.22, 0.32);
+  archGlassMat.roughness = 0.06;
+  archGlassMat.metallic = 0.72;
+  archGlassMat.alpha = 0.82;
+  archGlassMat.clearCoat.isEnabled = true;
+  archGlassMat.clearCoat.intensity = 1.0;
+  archGlassMat.clearCoat.roughness = 0.04;
+  archGlassMat.emissiveColor = new Color3(0.08, 0.16, 0.22);
+  archGlassMat.emissiveIntensity = 0.22;
+
   const clubDeck = MeshBuilder.CreateBox('marina_club_deck', { width: 14, height: 0.24, depth: 42 }, scene);
   clubDeck.position.set(245, 0.08, 45);
   clubDeck.parent = marinaChunk;
   clubDeck.material = deckMat;
+  // Architectural terrace columns, pergola louvers, glass balcony rail & rooftop VIP canopy
+  if (!isMobile) {
+    for (const cz of [27, 36, 45, 54, 63]) {
+      const colP = MeshBuilder.CreateCylinder(`club_col_${cz}`, { diameter: 0.65, height: 10.6, tessellation: 10 }, scene);
+      colP.position.set(250.5, 5.3, cz);
+      colP.parent = marinaChunk;
+      colP.material = bronzeFinMat;
+    }
+    for (let lz = 26; lz <= 64; lz += 3.0) {
+      const louver = MeshBuilder.CreateBox(`club_louver_${lz}`, { width: 13.5, height: 0.22, depth: 0.36 }, scene);
+      louver.position.set(245.5, 10.95, lz);
+      louver.parent = marinaChunk;
+      louver.material = bronzeFinMat;
+    }
+    const soffit = MeshBuilder.CreateBox('club_soffit_glow', { width: 10, height: 0.12, depth: 36 }, scene);
+    soffit.position.set(244.5, 10.22, 45);
+    soffit.parent = marinaChunk;
+    soffit.material = warmSoffitMat;
+    const vipCanopy = MeshBuilder.CreateBox('club_vip_canopy', { width: 14, height: 0.45, depth: 22 }, scene);
+    vipCanopy.position.set(227, 14.3, 45);
+    vipCanopy.parent = marinaChunk;
+    vipCanopy.material = darkTrimMat;
+    for (const cz of [35, 55]) {
+      for (const cx of [221, 233]) {
+        const vp = MeshBuilder.CreateBox(`club_vip_post_${cx}_${cz}`, { width: 0.38, height: 3.3, depth: 0.38 }, scene);
+        vp.position.set(cx, 12.65, cz);
+        vp.parent = marinaChunk;
+        vp.material = bronzeFinMat;
+      }
+    }
+    const railEast = MeshBuilder.CreateBox('club_balc_glass', { width: 0.14, height: 1.15, depth: 41.5 }, scene);
+    railEast.position.set(251.8, 0.72, 45);
+    railEast.parent = marinaChunk;
+    railEast.material = archGlassMat;
+  }
   colliders.push({ minX: 217, maxX: 239, minZ: 27, maxZ: 63, label: 'marina_club' });
   const clubSign = createNeonSignTexture(scene, 'STARLIGHT', 'MARINA & YACHT CLUB', '#2dd4bf');
   const clubSignMat = new PBRMaterial('marina_sign_mat', scene);
@@ -1703,7 +1814,7 @@ export async function buildCoastalWorld(
   clubBoard.parent = marinaChunk;
   clubBoard.material = clubSignMat;
 
-  // 4 Wooden Piers extending out over turquoise bay + Pilings + 8 Sleek Multi-Deck Superyachts!
+  // 4 Wooden Piers extending out over turquoise bay + Pilings + Bollards + 8 Detailed Multi-Deck Superyachts!
   for (let i = 0; i < 4; i++) {
     const pz = 20 + i * 52;
     const pier = MeshBuilder.CreateBox(`marina_pier_${i}`, { width: 42, height: 0.6, depth: 4.5 }, scene);
@@ -1718,6 +1829,12 @@ export async function buildCoastalWorld(
         piling.position.set(316 + pxOff, -0.35, pz + pSide);
         piling.parent = marinaChunk;
         piling.material = darkTrimMat;
+        if (!isMobile && pxOff >= -4) {
+          const capGlow = MeshBuilder.CreateCylinder(`pier_cap_${i}_${pxOff}_${pSide}`, { diameter: 0.24, height: 0.28, tessellation: 8 }, scene);
+          capGlow.position.set(316 + pxOff, 1.38, pz + pSide);
+          capGlow.parent = marinaChunk;
+          capGlow.material = warmSoffitMat;
+        }
       }
     }
 
@@ -1731,6 +1848,17 @@ export async function buildCoastalWorld(
       hull.position.set(-1.5, 0.8, 0);
       hull.parent = yNode;
       hull.material = hullWhite;
+
+      // Navy waterline boot-stripe + stern teak swim platform
+      const stripe = MeshBuilder.CreateBox(`ystripe_${i}_${side}`, { width: 20.1, height: 0.58, depth: 6.48 }, scene);
+      stripe.position.set(-1.5, 0.05, 0);
+      stripe.parent = yNode;
+      stripe.material = hullNavy;
+
+      const swimDeck = MeshBuilder.CreateBox(`yswim_${i}_${side}`, { width: 2.8, height: 0.22, depth: 5.8 }, scene);
+      swimDeck.position.set(-12.4, 0.16, 0);
+      swimDeck.parent = yNode;
+      swimDeck.material = deckMat;
 
       // Tapered pointed yacht bow
       const bow = MeshBuilder.CreateCylinder(`ybow_${i}_${side}`, { diameterTop: 0.25, diameterBottom: 6.4, height: 8.2, tessellation: 4 }, scene);
@@ -1760,10 +1888,37 @@ export async function buildCoastalWorld(
       fly.parent = yNode;
       fly.material = hullWhite;
 
+      const flyVisor = MeshBuilder.CreateBox(`yflyv_${i}_${side}`, { width: 4.2, height: 0.72, depth: 3.54 }, scene);
+      flyVisor.position.set(-1.1, 4.65, 0);
+      flyVisor.parent = yNode;
+      flyVisor.material = yachtGlass;
+
+      const radarWing = MeshBuilder.CreateBox(`yradar_${i}_${side}`, { width: 0.9, height: 0.25, depth: 4.2 }, scene);
+      radarWing.position.set(-2.2, 6.95, 0);
+      radarWing.parent = yNode;
+      radarWing.material = hullWhite;
+
       const mast = MeshBuilder.CreateCylinder(`ymast_${i}_${side}`, { diameterTop: 0.14, diameterBottom: 0.32, height: 5.5, tessellation: 8 }, scene);
       mast.position.set(-2.2, 7.6, 0);
       mast.parent = yNode;
       mast.material = steelMat;
+
+      if (!isMobile) {
+        const portL = MeshBuilder.CreateSphere(`yport_${i}_${side}`, { diameter: 0.28, segments: 6 }, scene);
+        portL.position.set(-1.0, 5.25, -1.8);
+        portL.parent = yNode;
+        portL.material = navRed;
+        const stbdL = MeshBuilder.CreateSphere(`ystbd_${i}_${side}`, { diameter: 0.28, segments: 6 }, scene);
+        stbdL.position.set(-1.0, 5.25, 1.8);
+        stbdL.parent = yNode;
+        stbdL.material = navGreen;
+        const bowRail = MeshBuilder.CreateBox(`yrail_${i}_${side}`, { width: 10, height: 0.08, depth: 0.08 }, scene);
+        bowRail.position.set(5.5, 2.55, 2.75);
+        bowRail.parent = yNode;
+        bowRail.material = steelMat;
+        const bowRailL = bowRail.clone(`yraill_${i}_${side}`);
+        bowRailL.position.z = -2.75;
+      }
     }
   }
 
@@ -1787,7 +1942,7 @@ export async function buildCoastalWorld(
     const glassWall = MeshBuilder.CreateBox(`vg_${i}`, { width: 14, height: 3.8, depth: 18.25 }, scene);
     glassWall.position.y = 2.2;
     glassWall.parent = vRoot;
-    glassWall.material = lobbyGlassMat;
+    glassWall.material = archGlassMat;
 
     const floor2 = MeshBuilder.CreateBox(`vf2_${i}`, { width: 18, height: 4.2, depth: 14 }, scene);
     floor2.position.set(2.5, 6.4, 0);
@@ -1797,12 +1952,61 @@ export async function buildCoastalWorld(
     const upperGlass = MeshBuilder.CreateBox(`vg2_${i}`, { width: 12, height: 2.8, depth: 14.28 }, scene);
     upperGlass.position.set(2.5, 6.3, 0);
     upperGlass.parent = vRoot;
-    upperGlass.material = lobbyGlassMat;
+    upperGlass.material = archGlassMat;
 
-    const roof = MeshBuilder.CreateBox(`vrf_${i}`, { width: 21, height: 0.5, depth: 16.5 }, scene);
-    roof.position.set(2.5, 8.7, 0);
+    const roof = MeshBuilder.CreateBox(`vrf_${i}`, { width: 21.5, height: 0.55, depth: 17.2 }, scene);
+    roof.position.set(2.5, 8.75, 0);
     roof.parent = vRoot;
     roof.material = darkTrimMat;
+
+    // Cantilevered upper balcony slab + glass balustrade + garage door bay
+    const balc = MeshBuilder.CreateBox(`vbalc_${i}`, { width: 18.6, height: 0.34, depth: 3.2 }, scene);
+    balc.position.set(2.5, 4.45, 8.6);
+    balc.parent = vRoot;
+    balc.material = deckMat;
+    const garageDoor = MeshBuilder.CreateBox(`vgar_${i}`, { width: 6.2, height: 3.1, depth: 0.25 }, scene);
+    garageDoor.position.set(6.8, 1.55, 9.02);
+    garageDoor.parent = vRoot;
+    garageDoor.material = darkTrimMat;
+
+    if (!isMobile) {
+      const balcRail = MeshBuilder.CreateBox(`vbglass_${i}`, { width: 18.5, height: 1.05, depth: 0.12 }, scene);
+      balcRail.position.set(2.5, 5.1, 10.1);
+      balcRail.parent = vRoot;
+      balcRail.material = archGlassMat;
+      // Timber privacy slat screen on upper wing
+      for (let lx = -5.5; lx <= -3.1; lx += 0.6) {
+        const slat = MeshBuilder.CreateBox(`vslat_${i}_${lx}`, { width: 0.16, height: 3.8, depth: 0.26 }, scene);
+        slat.position.set(lx, 6.35, 7.25);
+        slat.parent = vRoot;
+        slat.material = bronzeFinMat;
+      }
+      // Poolside cabana pergola cleanly beside pool on dry lawn + stone coping border
+      const coping = MeshBuilder.CreateBox(`vcop_${i}`, { width: 11.4, height: 0.18, depth: 6.9 }, scene);
+      coping.position.set(-4.5, 0.05, 12.5);
+      coping.parent = vRoot;
+      coping.material = whiteStuccoMat;
+      const poolGlow = MeshBuilder.CreateBox(`vpglow_${i}`, { width: 10.2, height: 0.16, depth: 5.7 }, scene);
+      poolGlow.position.set(-4.5, 0.07, 12.5);
+      poolGlow.parent = vRoot;
+      poolGlow.material = poolGlowMat;
+      const cabDeck = MeshBuilder.CreateBox(`vcabdeck_${i}`, { width: 6.2, height: 0.14, depth: 6.4 }, scene);
+      cabDeck.position.set(-13.8, 0.07, 12.5);
+      cabDeck.parent = vRoot;
+      cabDeck.material = deckMat;
+      const cabRoof = MeshBuilder.CreateBox(`vcab_${i}`, { width: 6.4, height: 0.28, depth: 6.4 }, scene);
+      cabRoof.position.set(-13.8, 3.1, 12.5);
+      cabRoof.parent = vRoot;
+      cabRoof.material = darkTrimMat;
+      for (const px of [-16.6, -11.0]) {
+        for (const pz of [9.6, 15.4]) {
+          const cp = MeshBuilder.CreateBox(`vcpost_${i}_${px}_${pz}`, { width: 0.24, height: 3.05, depth: 0.24 }, scene);
+          cp.position.set(px, 1.55, pz);
+          cp.parent = vRoot;
+          cp.material = bronzeFinMat;
+        }
+      }
+    }
 
     // Clean stone terrace & driveway connecting villa front to neighborhood road
     const drive = MeshBuilder.CreateBox(`vdrive_${i}`, { width: 7.5, height: 0.08, depth: 26 }, scene);
@@ -1812,7 +2016,7 @@ export async function buildCoastalWorld(
 
     // Glowing turquoise infinity pool!
     const pool = MeshBuilder.CreateBox(`vpool_${i}`, { width: 10, height: 0.14, depth: 5.5 }, scene);
-    pool.position.set(-4.5, 0.08, 12.5);
+    pool.position.set(-4.5, 0.10, 12.5);
     pool.parent = vRoot;
     pool.material = poolWaterMat;
 
@@ -1835,7 +2039,7 @@ export async function buildCoastalWorld(
     }
   }
 
-  // Sleek Glass Airport Terminal
+  // Sleek Glass Airport Terminal with Cantilevered Canopy, V-Struts & Curtain Mullions
   const term = MeshBuilder.CreateBox('airport_terminal', { width: 42, height: 14, depth: 120 }, scene);
   term.position.set(-445, 7, -290);
   term.parent = airChunk;
@@ -1843,7 +2047,30 @@ export async function buildCoastalWorld(
   const termGlass = MeshBuilder.CreateBox('airport_term_glass', { width: 42.4, height: 9.5, depth: 112 }, scene);
   termGlass.position.set(-445, 6.2, -290);
   termGlass.parent = airChunk;
-  termGlass.material = lobbyGlassMat;
+  termGlass.material = archGlassMat;
+  const termCanopy = MeshBuilder.CreateBox('airport_canopy', { width: 14, height: 0.65, depth: 126 }, scene);
+  termCanopy.position.set(-419.5, 13.6, -290);
+  termCanopy.parent = airChunk;
+  termCanopy.material = darkTrimMat;
+  if (!isMobile) {
+    for (let mz = -342; mz <= -238; mz += 13) {
+      const mull = MeshBuilder.CreateBox(`air_mull_${mz}`, { width: 0.55, height: 10.6, depth: 0.42 }, scene);
+      mull.position.set(-423.7, 6.3, mz);
+      mull.parent = airChunk;
+      mull.material = bronzeFinMat;
+      const strut = MeshBuilder.CreateCylinder(`air_strut_${mz}`, { diameter: 0.42, height: 14.2, tessellation: 6 }, scene);
+      strut.position.set(-416.8, 6.9, mz);
+      strut.rotation.z = -0.22;
+      strut.parent = airChunk;
+      strut.material = steelMat;
+    }
+    for (let sz = -330; sz <= -250; sz += 26) {
+      const sky = MeshBuilder.CreateBox(`air_sky_${sz}`, { width: 18, height: 1.6, depth: 12 }, scene);
+      sky.position.set(-445, 14.8, sz);
+      sky.parent = airChunk;
+      sky.material = archGlassMat;
+    }
+  }
   const airSign = createNeonSignTexture(scene, 'VICE INTL', 'TERMINAL 1 • DEPARTURES', '#facc15');
   const airSignMat = new PBRMaterial('air_sign_mat', scene);
   airSignMat.albedoTexture = airSign;
@@ -1853,12 +2080,12 @@ export async function buildCoastalWorld(
   airSignMat.unlit = true;
   neonMaterials.push({ mat: airSignMat, baseColor: Color3.White(), mult: 0.9 });
   const aBoard = MeshBuilder.CreateBox('air_board', { width: 0.8, height: 3.6, depth: 18 }, scene);
-  aBoard.position.set(-423.6, 12.2, -290);
+  aBoard.position.set(-412.6, 15.6, -290);
   aBoard.parent = airChunk;
   aBoard.material = airSignMat;
   colliders.push({ minX: -466, maxX: -424, minZ: -350, maxZ: -230, label: 'airport_terminal' });
 
-  // Tall Air Traffic Control Tower
+  // Tall Air Traffic Control Tower with Catwalk Gallery & Radar Dome
   const atcShaft = MeshBuilder.CreateCylinder('atc_shaft', { diameterTop: 5.5, diameterBottom: 7.8, height: 38, tessellation: 12 }, scene);
   atcShaft.position.set(-432, 19, -198);
   atcShaft.parent = airChunk;
@@ -1866,11 +2093,19 @@ export async function buildCoastalWorld(
   const atcCab = MeshBuilder.CreateCylinder('atc_cab', { diameterTop: 12.5, diameterBottom: 8.5, height: 5.5, tessellation: 12 }, scene);
   atcCab.position.set(-432, 39.5, -198);
   atcCab.parent = airChunk;
-  atcCab.material = lobbyGlassMat;
+  atcCab.material = archGlassMat;
   const atcCap = MeshBuilder.CreateCylinder('atc_cap', { diameterTop: 13.5, diameterBottom: 13.5, height: 1.2, tessellation: 12 }, scene);
   atcCap.position.set(-432, 42.8, -198);
   atcCap.parent = airChunk;
   atcCap.material = darkTrimMat;
+  const atcGallery = MeshBuilder.CreateCylinder('atc_gallery', { diameterTop: 10.6, diameterBottom: 10.2, height: 0.65, tessellation: 12 }, scene);
+  atcGallery.position.set(-432, 36.6, -198);
+  atcGallery.parent = airChunk;
+  atcGallery.material = steelMat;
+  const atcDome = MeshBuilder.CreateSphere('atc_radome', { diameter: 3.4, segments: 10 }, scene);
+  atcDome.position.set(-432, 45.1, -198);
+  atcDome.parent = airChunk;
+  atcDome.material = whiteStuccoMat;
   colliders.push({ minX: -437, maxX: -427, minZ: -203, maxZ: -193, label: 'atc_tower' });
 
   // Hangars (with recessed dark doors, ribs & amber trim) + Grounded Private Business Jets
