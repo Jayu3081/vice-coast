@@ -1,4 +1,4 @@
-name: Build Offline Android APK & Windows EXE
+name: Build & Publish Offline Android APK & Windows EXE
 
 on:
   workflow_dispatch:
@@ -10,6 +10,94 @@ permissions:
   contents: write
 
 jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Build web assets
+        run: npm ci && npm run build
+      - name: Build & sign offline Android APK (zero-Maven Android SDK CLI)
+        run: |
+          set -e
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+          if [ ! -x "$BUILD_TOOLS/aapt2" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          fi
+          WORK="$PWD/android-app/cli-build"
+          rm -rf "$WORK" release-android
+          mkdir -p "$WORK/gen" "$WORK/classes" "$WORK/dex" "$WORK/assets/www" "$WORK/compiled_res" release-android
+          cp -r dist/* "$WORK/assets/www/"
+          cat > "$WORK/AndroidManifest.xml" <<'MANIFEST'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="com.jayugaming.vicecoast"
+              android:versionCode="2"
+              android:versionName="2.0.1">
+              <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+              <uses-feature android:glEsVersion="0x00030000" android:required="true" />
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application
+                  android:allowBackup="true"
+                  android:hardwareAccelerated="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:label="VICE COAST"
+                  android:largeHeap="true"
+                  android:theme="@style/ViceCoastFullscreen"
+                  android:usesCleartextTraffic="false">
+                  <activity
+                      android:name=".MainActivity"
+                      android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"
+                      android:exported="true"
+                      android:launchMode="singleTask"
+                      android:screenOrientation="sensorLandscape">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          MANIFEST
+          "$BUILD_TOOLS/aapt2" compile --dir android-app/app/src/main/res -o "$WORK/compiled_res/res.zip"
+          "$BUILD_TOOLS/aapt2" link \
+            -o "$WORK/unaligned.apk" \
+            -I "$ANDROID_JAR" \
+            --manifest "$WORK/AndroidManifest.xml" \
+            -A "$WORK/assets" \
+            -0 .glb -0 .gltf -0 .bin -0 .hdr -0 .wasm -0 .wav -0 .png -0 .jpg \
+            --java "$WORK/gen" \
+            --auto-add-overlay \
+            "$WORK/compiled_res/res.zip"
+          javac --release 11 -cp "$ANDROID_JAR" -d "$WORK/classes" \
+            "$WORK/gen/com/jayugaming/vicecoast/R.java" \
+            android-app/app/src/main/java/com/jayugaming/vicecoast/MainActivity.java
+          "$BUILD_TOOLS/d8" --lib "$ANDROID_JAR" --min-api 26 --output "$WORK/dex" \
+            $(find "$WORK/classes" -name "*.class")
+          (cd "$WORK/dex" && python3 -c "import zipfile; z=zipfile.ZipFile('$WORK/unaligned.apk','a'); z.write('classes.dex','classes.dex', zipfile.ZIP_DEFLATED); z.close()")
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$WORK/unaligned.apk" "$WORK/aligned.apk"
+          keytool -genkeypair -keystore "$WORK/vc.keystore" -alias vicecoast \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass vicecoast123 -keypass vicecoast123 \
+            -dname "CN=JAYU GAMING, OU=Vice Coast, O=JAYU GAMING, L=Mumbai, S=MH, C=IN"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$WORK/vc.keystore" --ks-pass pass:vicecoast123 --key-pass pass:vicecoast123 \
+            --out "release-android/ViceCoast-Offline-v2.0.1.apk" "$WORK/aligned.apk"
+          "$BUILD_TOOLS/apksigner" verify "release-android/ViceCoast-Offline-v2.0.1.apk"
+          ls -lh "release-android/ViceCoast-Offline-v2.0.1.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ViceCoast-Android-Offline-APK
+          path: release-android/*.apk
+
   build-windows-exe:
     runs-on: windows-latest
     steps:
@@ -23,13 +111,28 @@ jobs:
       - name: Package Windows offline executable (Electron)
         run: |
           npm install --no-save electron electron-builder
-          npx electron-builder --win portable nsis --config.appId=com.jayugaming.vicecoast --config.productName="VICE COAST" --config.directories.output=release-win --config.files="dist/**/*" --config.files="electron/**/*" --config.extraMetadata.main="electron/main.cjs" --config.win.icon="electron/icon.png"
+          npx electron-builder --win portable nsis --publish never --config.appId=com.jayugaming.vicecoast --config.productName="VICE COAST" --config.directories.output=release-win --config.files="dist/**/*" --config.files="electron/**/*" --config.extraMetadata.main="electron/main.cjs" --config.win.icon="electron/icon.png" --config.extraMetadata.version="2.0.1"
+          Get-ChildItem release-win/*.exe | Select-Object Name, Length
       - uses: actions/upload-artifact@v4
         with:
           name: ViceCoast-Windows-Offline-EXE
           path: release-win/*.exe
-      - name: Attach Windows EXE to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+
+  publish-release:
+    needs: [build-android-apk, build-windows-exe]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-release
+      - name: Create GitHub Release and attach APK + Windows EXEs
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.ref_name }}" release-win/*.exe --clobber
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -lh dist-release/*/*
+          gh release create "$TAG" dist-release/*/* \
+            --title "VICE COAST: Billionaire Underground $TAG" \
+            --notes "Three complete versions: Online HTTPS Web App (https://jayu3081.github.io/vice-coast/), Offline Signed Android APK (bundled assets + 69 CC BY 3.0 engine loops), and Offline Windows x64 Portable & Installer EXEs." \
+            || gh release upload "$TAG" dist-release/*/* --clobber
