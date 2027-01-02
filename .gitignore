@@ -4,3 +4,13 @@ dist
 *.log
 .env
 .env.*
+
+# Native offline build outputs
+android-app/app/src/main/assets/www/
+android-app/app/build/
+android-app/.gradle/
+android-app/local.properties
+release-win/
+android-app/cli-build/
+android-app/*.keystore
+release-android/

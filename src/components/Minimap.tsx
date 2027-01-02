@@ -1,19 +1,39 @@
 import { useEffect, useRef, useState } from 'react';
-import { MapPin, Navigation } from 'lucide-react';
+import { Navigation } from 'lucide-react';
 import { RACE_MAP } from '../game/raceSystem';
-import { ROAD_NETWORK, WORLD_DISTRICTS } from '../game/worldLayout';
-import type { DistrictId, PoliceStatus, RaceStatus, TelemetryData } from '../types';
+import { BUILDING_FOOTPRINTS, ROAD_NETWORK, WORLD_DISTRICTS } from '../game/worldLayout';
+import type { DistrictId, RaceStatus, TelemetryData } from '../types';
 
 interface Props {
   telemetry: TelemetryData;
   race: RaceStatus;
-  police: PoliceStatus;
+  gpsWaypoint: [number, number] | null;
   onTeleport: (id: DistrictId) => void;
+  onSetWaypoint: (wp: [number, number] | null) => void;
 }
 
-export function Minimap({ telemetry, race, police, onTeleport }: Props) {
+/**
+ * GTA 6-style perspective-projected GPS minimap rendered live from real worldLayout road & building data.
+ * Matches user reference image.png: soft slate/taupe roads, dark blue-grey 3D building footprints,
+ * glowing magenta/pink GPS route ribbon, pink destination pin, left-edge N compass circle,
+ * top-left distance readout, rounded crisp white border, and circular black player arrow badge.
+ */
+export function Minimap({ telemetry, race, gpsWaypoint, onTeleport, onSetWaypoint }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [showWarp, setShowWarp] = useState(false);
+
+  // Active target: race next waypoint > user GPS waypoint > subtle nearest landmark
+  const activeTarget: [number, number] | null =
+    race.active && race.nextWaypoint
+      ? race.nextWaypoint
+      : gpsWaypoint
+      ? gpsWaypoint
+      : [188, 32]; // Default scenic route hint to Starlight Marina Harbour
+
+  const distMeters = activeTarget
+    ? Math.hypot(activeTarget[0] - telemetry.positionX, activeTarget[1] - telemetry.positionZ)
+    : 0;
+  const distMiles = (distMeters / 1609.34).toFixed(2);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -25,181 +45,305 @@ export function Minimap({ telemetry, race, police, onTeleport }: Props) {
     const H = canvas.height;
     ctx.clearRect(0, 0, W, H);
 
-    // Ocean background
-    ctx.fillStyle = '#082032';
-    ctx.fillRect(0, 0, W, H);
+    const px = telemetry.positionX;
+    const pz = telemetry.positionZ;
+    const yaw = telemetry.yaw;
+    const fwdX = Math.sin(yaw);
+    const fwdZ = Math.cos(yaw);
+    const rightX = Math.cos(yaw);
+    const rightZ = -Math.sin(yaw);
 
-    const toMap = (wx: number, wz: number): [number, number] => {
-      const u = (wx + 560) / 970;
-      const v = 1 - (wz + 500) / 970;
-      return [u * W, v * H];
+    // Perspective projection helper: world (wx, wz) -> heading-up GPS screen (sx, sy)
+    // Player sits at bottom-center (0.5 * W, 0.78 * H) facing UP along screen -Y.
+    const camAnchorY = H * 0.78;
+    const camX = W * 0.5;
+    const scaleBase = W / 245; // crisp ~245m street-level width
+    const project = (wx: number, wz: number): [number, number, number] => {
+      const dx = wx - px;
+      const dz = wz - pz;
+      // Local heading-up coordinates: lx = right (+), ly = forward (+)
+      const lx = dx * rightX + dz * rightZ;
+      const ly = dx * fwdX + dz * fwdZ;
+      // Gentle perspective foreshortening inspired by GTA 6 GPS minimap
+      const depth = Math.max(-75, Math.min(340, ly));
+      const persp = 1 / (1 + Math.max(-0.22, depth * 0.0029));
+      const sx = camX + lx * scaleBase * persp;
+      const sy = camAnchorY - ly * scaleBase * 0.82 * persp;
+      return [sx, sy, persp];
     };
 
-    // Mainland green-slate footprint
-    const [mx0, my0] = toMap(-560, 470);
-    const [mx1, my1] = toMap(36, -500);
-    ctx.fillStyle = '#18242e';
-    ctx.fillRect(mx0, my0, mx1 - mx0, my1 - my0);
+    // Rounded clip matching crisp outer border
+    const r = 24;
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(0, 0, W, H, r);
+    ctx.clip();
 
-    // Beach strip
-    const [bx0, by0] = toMap(18, 470);
-    const [bx1, by1] = toMap(42, -500);
-    ctx.fillStyle = '#4e4430';
-    ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+    // Base ocean / water tint (soft muted steel-blue)
+    ctx.fillStyle = '#5c6f7e';
+    ctx.fillRect(0, 0, W, H);
 
-    // Mountain ridge contour zone
-    const [hx0, hy0] = toMap(-560, 460);
-    const [hx1, hy1] = toMap(-430, -140);
-    ctx.fillStyle = '#1e3026';
-    ctx.fillRect(hx0, hy0, hx1 - hx0, hy1 - hy0);
-
-    // Marina Island
-    const [ix0, iy0] = toMap(166, 258);
-    const [ix1, iy1] = toMap(298, -48);
-    ctx.fillStyle = '#253340';
-    ctx.fillRect(ix0, iy0, ix1 - ix0, iy1 - iy0);
-
-    // Palms Key Villa Island
-    const [vx0, vy0] = toMap(162, -140);
-    const [vx1, vy1] = toMap(385, -348);
-    ctx.fillStyle = '#1f362c';
-    ctx.fillRect(vx0, vy0, vx1 - vx0, vy1 - vy0);
-
-    // Draw every connected road segment
-    for (const r of ROAD_NETWORK) {
-      const [x1, y1] = toMap(r.x1, r.z1);
-      const [x2, y2] = toMap(r.x2, r.z2);
+    // Helper to fill a world rectangle polygon projected through perspective
+    const fillWorldRect = (x0: number, z0: number, x1: number, z1: number, color: string) => {
+      const corners = [
+        project(x0, z0),
+        project(x1, z0),
+        project(x1, z1),
+        project(x0, z1),
+      ];
       ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.lineCap = 'round';
-      if (r.kind === 'runway') {
-        ctx.strokeStyle = '#9ca3af';
-        ctx.lineWidth = 6;
-      } else if (r.kind === 'bridge') {
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 4;
-      } else if (r.kind === 'tunnel') {
-        ctx.strokeStyle = '#c084fc';
-        ctx.lineWidth = 4;
-      } else if (r.kind === 'mountain') {
-        ctx.strokeStyle = '#a3e635';
-        ctx.lineWidth = 3;
-      } else {
-        ctx.strokeStyle = '#cbd5e1';
-        ctx.lineWidth = 3;
-      }
+      ctx.moveTo(corners[0][0], corners[0][1]);
+      for (let i = 1; i < 4; i++) ctx.lineTo(corners[i][0], corners[i][1]);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    };
+
+    // Mainland, beach, ridge park & islands (real worldLayout coordinates)
+    fillWorldRect(-620, -540, 26, 520, '#85888b'); // Mainland city ground
+    fillWorldRect(18, -540, 44, 520, '#b3ab9a'); // Sandy beachfront
+    fillWorldRect(-620, -140, -430, 480, '#728275'); // Sierra Vista ridge park
+    fillWorldRect(166, -48, 298, 258, '#85888b'); // Marina Island
+    fillWorldRect(162, -348, 385, -140, '#78897b'); // Palms Key Villa Island
+    fillWorldRect(168, -160, 204, -40, '#85888b'); // Connector causeway
+
+    // Subtle grass/sidewalk medians behind roads
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Draw road dark borders / curbs first for crisp figure-ground separation
+    for (const seg of ROAD_NETWORK) {
+      const p1 = project(seg.x1, seg.z1);
+      const p2 = project(seg.x2, seg.z2);
+      const avgP = (p1[2] + p2[2]) * 0.5;
+      const rw = Math.max(4, seg.width * scaleBase * avgP * 0.92);
+      ctx.beginPath();
+      ctx.moveTo(p1[0], p1[1]);
+      ctx.lineTo(p2[0], p2[1]);
+      ctx.strokeStyle = '#5e6268';
+      ctx.lineWidth = rw + 5.5;
       ctx.stroke();
     }
 
-    // Active race route polyline & pulsing checkpoint gate!
+    // Draw smooth lighter grey-taupe road surfaces (image.png style!)
+    for (const seg of ROAD_NETWORK) {
+      const p1 = project(seg.x1, seg.z1);
+      const p2 = project(seg.x2, seg.z2);
+      const avgP = (p1[2] + p2[2]) * 0.5;
+      const rw = Math.max(3.5, seg.width * scaleBase * avgP * 0.92);
+      ctx.beginPath();
+      ctx.moveTo(p1[0], p1[1]);
+      ctx.lineTo(p2[0], p2[1]);
+      ctx.strokeStyle =
+        seg.kind === 'runway'
+          ? '#96999e'
+          : seg.kind === 'bridge'
+          ? '#a9b3bc'
+          : seg.kind === 'tunnel'
+          ? '#9591a3'
+          : seg.kind === 'mountain'
+          ? '#98a391'
+          : '#adb0b3';
+      ctx.lineWidth = rw;
+      ctx.stroke();
+
+      // Subtle center median line on major boulevards
+      if (seg.kind === 'boulevard' || seg.kind === 'bridge') {
+        ctx.beginPath();
+        ctx.moveTo(p1[0], p1[1]);
+        ctx.lineTo(p2[0], p2[1]);
+        ctx.strokeStyle = 'rgba(85,88,92,0.45)';
+        ctx.lineWidth = Math.max(1.2, rw * 0.14);
+        ctx.stroke();
+      }
+    }
+
+    // Draw extruded dark slate-blue building blocks from real BUILDING_FOOTPRINTS (back-to-front sorted!)
+    const sortedBldgs = BUILDING_FOOTPRINTS.map((b) => {
+      const dx = b.x - px;
+      const dz = b.z - pz;
+      const distSq = dx * dx + dz * dz;
+      const forward = dx * fwdX + dz * fwdZ;
+      return { b, distSq, forward };
+    })
+      .filter((item) => item.distSq < 340 * 340)
+      .sort((a, b) => b.forward - a.forward);
+
+    for (const { b } of sortedBldgs) {
+      const x0 = b.x - b.w * 0.5;
+      const x1 = b.x + b.w * 0.5;
+      const z0 = b.z - b.d * 0.5;
+      const z1 = b.z + b.d * 0.5;
+      const base = [project(x0, z0), project(x1, z0), project(x1, z1), project(x0, z1)];
+      const lift = Math.min(18, b.h * 0.11);
+
+      // Soft cast shadow on street
+      ctx.beginPath();
+      ctx.moveTo(base[0][0] + 4, base[0][1] + 4);
+      for (let i = 1; i < 4; i++) ctx.lineTo(base[i][0] + 4, base[i][1] + 4);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(28, 36, 46, 0.34)';
+      ctx.fill();
+
+      // Side walls
+      ctx.beginPath();
+      ctx.moveTo(base[0][0], base[0][1]);
+      for (let i = 1; i < 4; i++) ctx.lineTo(base[i][0], base[i][1]);
+      ctx.closePath();
+      ctx.fillStyle = '#4e5b6e';
+      ctx.fill();
+
+      // Slightly elevated rooftop face (true pseudo-3D block look matching image.png!)
+      ctx.beginPath();
+      ctx.moveTo(base[0][0], base[0][1] - lift);
+      for (let i = 1; i < 4; i++) ctx.lineTo(base[i][0], base[i][1] - lift);
+      ctx.closePath();
+      ctx.fillStyle = '#627187';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // Active Race Route OR Glowing Magenta GPS Waypoint Ribbon (image.png signature!)
+    const drawMagentaRoute = (pts: Array<[number, number]>, mainColor = '#ff5db1') => {
+      if (pts.length < 2) return;
+      ctx.save();
+      ctx.beginPath();
+      pts.forEach(([wx, wz], i) => {
+        const [sx, sy] = project(wx, wz);
+        if (i === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      });
+      // Outer soft glow
+      ctx.strokeStyle = 'rgba(255, 93, 177, 0.42)';
+      ctx.lineWidth = 14;
+      ctx.stroke();
+      // Main ribbon
+      ctx.strokeStyle = mainColor;
+      ctx.lineWidth = 7.5;
+      ctx.stroke();
+      // Bright inner sheen
+      ctx.strokeStyle = '#ff9dd1';
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      ctx.restore();
+    };
+
     if (race.active && race.raceId) {
       const def = RACE_MAP[race.raceId];
       if (def) {
-        ctx.beginPath();
-        def.waypoints.forEach((wp, i) => {
-          const [rx, ry] = toMap(wp[0], wp[1]);
-          if (i === 0) ctx.moveTo(rx, ry);
-          else ctx.lineTo(rx, ry);
-        });
-        ctx.strokeStyle = def.color;
-        ctx.lineWidth = 2.4;
-        ctx.stroke();
+        drawMagentaRoute(def.waypoints, '#ff5db1');
       }
-      if (race.nextWaypoint) {
-        const [cx, cy] = toMap(race.nextWaypoint[0], race.nextWaypoint[1]);
-        ctx.strokeStyle = '#facc15';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(cx, cy, 5, 0, Math.PI * 2);
-        ctx.stroke();
-      }
+    } else if (activeTarget) {
+      // Smooth curved 2-segment Manhattan-friendly route guiding driver along avenues
+      const tx = activeTarget[0];
+      const tz = activeTarget[1];
+      const midX = Math.abs(tx - px) > 35 ? tx : px;
+      const midZ = Math.abs(tz - pz) > 35 ? pz : tz;
+      drawMagentaRoute([
+        [px, pz],
+        [px, midZ],
+        [midX, midZ],
+        [tx, tz],
+      ]);
     }
 
-    // District landmark dots
-    for (const d of WORLD_DISTRICTS) {
-      const [dx, dy] = toMap(d.spawn[0], d.spawn[1]);
-      ctx.fillStyle = d.color;
-      ctx.beginPath();
-      ctx.arc(dx, dy, 2.0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Police Roadblocks (orange X)
-    for (const [bx, bz] of police.roadblocks) {
-      const [rx, ry] = toMap(bx, bz);
-      ctx.strokeStyle = '#fb923c';
+    // AI Race Rivals
+    for (const rv of race.rivals) {
+      const [rx, ry] = project(rv.x, rv.z);
+      ctx.fillStyle = rv.color;
+      ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(rx - 3.5, ry - 3.5);
-      ctx.lineTo(rx + 3.5, ry + 3.5);
-      ctx.moveTo(rx + 3.5, ry - 3.5);
-      ctx.lineTo(rx - 3.5, ry + 3.5);
-      ctx.stroke();
-    }
-
-    // AI Race Rivals (amber dots)
-    for (const rv of race.rivals) {
-      const [rx, ry] = toMap(rv.x, rv.z);
-      ctx.fillStyle = rv.color;
-      ctx.strokeStyle = '#000';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(rx, ry, 3.2, 0, Math.PI * 2);
+      ctx.arc(rx, ry, 5.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
 
-    // Flashing AI Police Units (red/blue dots)
-    for (const pu of police.units) {
-      const [ux, uy] = toMap(pu.x, pu.z);
-      ctx.fillStyle = pu.flash ? '#ef4444' : '#3b82f6';
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.arc(ux, uy, 3.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    // Player live rotating arrow
-    const [px, py] = toMap(telemetry.positionX, telemetry.positionZ);
+    // Player circular black badge with crisp white navigation chevron (image.png!)
     ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(telemetry.yaw);
-    ctx.fillStyle = '#ef2d3d';
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.6;
+    ctx.translate(camX, camAnchorY);
+    ctx.fillStyle = '#090b0f';
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(0, -7);
-    ctx.lineTo(5, 5);
-    ctx.lineTo(0, 2.5);
-    ctx.lineTo(-5, 5);
-    ctx.closePath();
+    ctx.arc(0, 0, 17, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(0, -10);
+    ctx.lineTo(7, 8);
+    ctx.lineTo(0, 4.2);
+    ctx.lineTo(-7, 8);
+    ctx.closePath();
+    ctx.fill();
     ctx.restore();
-  }, [telemetry.positionX, telemetry.positionZ, telemetry.yaw, race, police]);
+
+    ctx.restore();
+  }, [telemetry.positionX, telemetry.positionZ, telemetry.yaw, race, activeTarget]);
+
+  // Compute compass N badge position orbiting left-to-top smoothly based on heading
+  const northAngle = Math.PI - telemetry.yaw; // radians relative to screen center
+  const nLeft = 50 + Math.sin(northAngle) * 48;
+  const nTop = 50 - Math.cos(northAngle) * 44;
+
+  // Pink destination pin clamped neatly on top/edge of minimap border when far away
+  const destScreenPos = (() => {
+    if (!activeTarget) return null;
+    const dx = activeTarget[0] - telemetry.positionX;
+    const dz = activeTarget[1] - telemetry.positionZ;
+    const lx = dx * Math.cos(telemetry.yaw) - dz * Math.sin(telemetry.yaw);
+    const ly = dx * Math.sin(telemetry.yaw) + dz * Math.cos(telemetry.yaw);
+    const angle = Math.atan2(lx, ly);
+    const clampedX = Math.max(8, Math.min(92, 50 + Math.sin(angle) * 44));
+    const clampedY = Math.max(0, Math.min(90, 50 - Math.cos(angle) * 50));
+    return { left: `${clampedX}%`, top: `${clampedY}%` };
+  })();
 
   return (
-    <div className="vc-minimap-wrap" id="minimap-panel">
-      <div className="vc-minimap-header">
-        <span className="vc-minimap-loc">
-          <MapPin size={11} />
-          {telemetry.districtName}
-        </span>
+    <div className="vc-minimap-gta6" id="minimap-panel">
+      <div className="vc-minimap-frame">
+        <canvas ref={canvasRef} width={452} height={304} className="vc-minimap-canvas-gta6" id="minimap-canvas" />
+
+        {/* Distance Readout (top-left inside map, image.png style!) */}
+        {activeTarget && (
+          <div className="vc-minimap-dist" id="minimap-distance">
+            {distMiles} mi
+          </div>
+        )}
+
+        {/* Quick district name pill (top-right inside map, opens MAP warp/waypoint menu) */}
         <button
           id="toggle-warp-menu"
-          className="vc-warp-toggle"
+          className="vc-minimap-map-btn"
           onClick={() => setShowWarp((s) => !s)}
-          title="Quick-Travel Districts"
+          title={`${telemetry.districtName} — Open District Map & GPS`}
         >
           <Navigation size={10} />
           <span>MAP</span>
         </button>
+
+        {/* Glowing Pink Destination Dot pinned on route border (image.png!) */}
+        {destScreenPos && (
+          <div
+            className="vc-minimap-dest-pin"
+            style={{ left: destScreenPos.left, top: destScreenPos.top }}
+            title="GPS Destination"
+          />
+        )}
+
+        {/* Circular Black North Compass Badge (image.png!) */}
+        <div
+          className="vc-minimap-north"
+          style={{ left: `${Math.max(-2, Math.min(98, nLeft))}%`, top: `${Math.max(4, Math.min(92, nTop))}%` }}
+        >
+          N
+        </div>
       </div>
 
-      <canvas ref={canvasRef} width={226} height={152} className="vc-minimap-canvas" id="minimap-canvas" />
+      <div className="vc-minimap-loc-bar">{telemetry.districtName}</div>
 
       {showWarp && (
         <div className="vc-warp-grid" id="district-warp-menu">
@@ -209,6 +353,7 @@ export function Minimap({ telemetry, race, police, onTeleport }: Props) {
               id={`warp-${d.id}`}
               className={`vc-warp-btn ${telemetry.districtId === d.id ? 'active' : ''}`}
               onClick={() => {
+                onSetWaypoint([d.spawn[0], d.spawn[1]]);
                 onTeleport(d.id);
                 setShowWarp(false);
               }}

@@ -1,7 +1,7 @@
 export type EnvironmentId = 'day' | 'sunset' | 'night' | 'rain';
 export type CameraMode = 'chase' | 'cockpit' | 'orbit';
 export type DeviceMode = 'pc' | 'mobile';
-export type QualityTier = 'low' | 'medium' | 'high' | 'ultra' | 'maximum';
+export type QualityTier = 'very-low' | 'low' | 'medium' | 'high' | 'ultra' | 'maximum';
 
 export type DistrictId =
   | 'beachfront'
@@ -71,6 +71,10 @@ export interface CarSpec {
   price: number;
   unlockLevel: number;
   soundType: EngineSoundType;
+  engineConfigLabel: string;
+  soundPackId: '765lt' | 'gt3rs' | 'sto' | 'svj' | 'temerario' | 'turbos';
+  audioSourceLabel: string;
+  redlineRpm: number;
   licenseCredit: string;
   baseStats: {
     topSpeedKmh: number;
@@ -155,24 +159,20 @@ export interface RaceStatus {
   rivals: RaceRivalMarker[];
 }
 
-export interface PoliceMarker {
-  x: number;
-  z: number;
-  yaw: number;
-  flash: boolean;
-}
-
-export interface PoliceStatus {
-  wantedStars: number; // 0..5
-  heat: number; // 0..100
-  evading: boolean;
-  escapeProgress: number; // 0..1
-  bustProgress: number; // 0..1
-  unitsActive: number;
-  roadblocksActive: number;
-  outcomeToast: string | null;
-  units: PoliceMarker[];
-  roadblocks: Array<[number, number]>;
+export interface ManualGraphicsSettings {
+  textureQuality: 'low' | 'medium' | 'high' | 'ultra';
+  shadowQuality: 'off' | 'low' | 'medium' | 'high' | 'ultra';
+  reflectionQuality: 'off' | 'env' | 'planar-low' | 'planar-med' | 'planar-high';
+  geometryDetail: 'low' | 'medium' | 'high';
+  drawDistance: number; // 700..3600
+  antiAliasing: 'off' | 'fxaa' | 'msaa2' | 'msaa4';
+  ambientOcclusion: 'off' | 'contact' | 'ssao';
+  bloom: boolean;
+  volumetricFog: boolean;
+  particleQuality: 'low' | 'medium' | 'high' | 'ultra';
+  rainQuality: 'off' | 'light' | 'heavy' | 'storm';
+  resolutionScale: number; // 0.5..1.5
+  postProcessing: boolean;
 }
 
 export interface ProgressionState {
@@ -185,7 +185,6 @@ export interface ProgressionState {
   bestTimes: Partial<Record<RaceId, number>>;
   bestDrift: Partial<Record<RaceId, number>>;
   racesWon: number;
-  pursuitsEscaped: number;
 }
 
 export interface TelemetryData {
@@ -258,7 +257,8 @@ export interface ViceCoastSnapshot {
   garagePreviewCarId: CarId;
   progression: ProgressionState;
   race: RaceStatus;
-  police: PoliceStatus;
+  gpsWaypoint: [number, number] | null;
+  activeAudioLabel: string;
   eventNotice: string | null;
 }
 

@@ -10,9 +10,7 @@ import {
   Moon,
   RotateCcw,
   Settings,
-  ShieldAlert,
   Smartphone,
-  Star,
   Sun,
   Sunset,
   Volume2,
@@ -47,7 +45,7 @@ interface Props {
   onOpenGarage: () => void;
   onOpenEvents: () => void;
   onOpenSettings: () => void;
-  onTriggerPursuit: () => void;
+  onSetWaypoint: (wp: [number, number] | null) => void;
   onAbortRace: () => void;
 }
 
@@ -77,7 +75,7 @@ export function HudOverlay({
   onOpenGarage,
   onOpenEvents,
   onOpenSettings,
-  onTriggerPursuit,
+  onSetWaypoint,
   onAbortRace,
 }: Props) {
   const [showStats, setShowStats] = useState(device === 'pc');
@@ -98,7 +96,7 @@ export function HudOverlay({
   const activePointersRef = useRef<Map<number, TouchAction>>(new Map());
   const onTouchInputRef = useRef(onTouchInput);
   onTouchInputRef.current = onTouchInput;
-  const { telemetry, perf, env, camera, paintId, progression, race, police, eventNotice } = snapshot;
+  const { telemetry, perf, env, camera, paintId, progression, race, gpsWaypoint, eventNotice } = snapshot;
 
   useEffect(() => {
     setToastName(telemetry.districtName);
@@ -204,10 +202,6 @@ export function HudOverlay({
         <div className="vc-district-toast vc-toast-gold" id="event-notice-toast">
           {eventNotice}
         </div>
-      ) : police.outcomeToast ? (
-        <div className="vc-district-toast vc-toast-gold" id="police-outcome-toast">
-          {police.outcomeToast}
-        </div>
       ) : (
         toastName && !race.active && (
           <div className="vc-district-toast" id="district-toast">
@@ -253,40 +247,6 @@ export function HudOverlay({
         </div>
       )}
 
-      {/* Wanted Stars & Pursuit Status (top-right below JAYU GAMING badge!) */}
-      {police.wantedStars > 0 && (
-        <div className={`vc-wanted-bar ${police.evading ? 'evading' : ''}`} id="wanted-hud">
-          <div className="vc-stars-row">
-            {[1, 2, 3, 4, 5].map((s) => (
-              <Star
-                key={s}
-                size={14}
-                fill={s <= police.wantedStars ? '#facc15' : 'transparent'}
-                stroke={s <= police.wantedStars ? '#facc15' : 'rgba(255,255,255,0.28)'}
-              />
-            ))}
-          </div>
-          <div className="vc-wanted-meta">
-            {police.evading
-              ? `EVADING • ${Math.round(police.escapeProgress * 100)}%`
-              : police.bustProgress > 0.05
-              ? `BUSTED! ${Math.round(police.bustProgress * 100)}%`
-              : `VCPD ${police.unitsActive} UNITS${police.roadblocksActive > 0 ? ` • ${police.roadblocksActive} RB` : ''}`}
-          </div>
-          {(police.evading || police.bustProgress > 0.05) && (
-            <div className="vc-escape-track">
-              <div
-                className="vc-escape-fill"
-                style={{
-                  width: `${(police.evading ? police.escapeProgress : police.bustProgress) * 100}%`,
-                  background: police.evading ? '#22c55e' : '#ef4444',
-                }}
-              />
-            </div>
-          )}
-        </div>
-      )}
-
       <div className="vc-hud-top-left">
         {/* Economy + Core Gameplay Actions */}
         <div className="vc-bar" role="group" aria-label="Gameplay Modes">
@@ -297,14 +257,6 @@ export function HudOverlay({
           </button>
           <button id="open-events-btn" className="vc-chip vc-chip-cyan" onClick={onOpenEvents} title="Street Races & Drift Challenges">
             <Flag size={12} /> <span>RACES</span>
-          </button>
-          <button
-            id="trigger-pursuit-btn"
-            className={`vc-chip ${police.wantedStars > 0 ? 'vc-chip-red' : ''}`}
-            onClick={onTriggerPursuit}
-            title="Escalate VCPD Police Pursuit (P)"
-          >
-            <ShieldAlert size={12} /> <span>{police.wantedStars > 0 ? `+1★` : 'CHASE'}</span>
           </button>
           <button
             id="open-settings-btn"
@@ -433,8 +385,8 @@ export function HudOverlay({
         )}
       </div>
 
-      {/* Live Minimap with Police/Rival/Race Radar */}
-      <Minimap telemetry={telemetry} race={race} police={police} onTeleport={onTeleport} />
+      {/* Live GTA 6-style Perspective GPS Minimap */}
+      <Minimap telemetry={telemetry} race={race} gpsWaypoint={gpsWaypoint} onTeleport={onTeleport} onSetWaypoint={onSetWaypoint} />
 
       {/* Speedometer Cluster w/ ABS, DRIFT & NOS Fuel */}
       <div className="vc-speedo" id="speedometer">
@@ -463,8 +415,7 @@ export function HudOverlay({
           <span><kbd>MOUSE</kbd> Look</span>
           <span><kbd>SHIFT</kbd> Nitro</span>
           <span><kbd>G</kbd> Garage</span>
-          <span><kbd>P</kbd> Chase</span>
-        </div>
+            </div>
       )}
 
       {/* GTA-Style Multi-Touch Mobile Controls (Landscape Two-Thumb Layout) */}

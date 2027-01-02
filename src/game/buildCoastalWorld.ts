@@ -1132,7 +1132,44 @@ export async function buildCoastalWorld(
     }
   }
 
-  // ---------------- 6. District Builders (Zero Flat Boxes!) ----------------
+  // Shared zero-texture-cost architectural PBR materials for AAA Miami silhouettes
+  const whiteConcreteMat = new PBRMaterial('arch_white_conc', scene);
+  whiteConcreteMat.albedoColor = new Color3(0.76, 0.77, 0.76);
+  whiteConcreteMat.roughness = 0.52;
+  whiteConcreteMat.metallic = 0.06;
+
+  const pastelCoralMat = new PBRMaterial('arch_artdeco_coral', scene);
+  pastelCoralMat.albedoColor = new Color3(0.84, 0.58, 0.62);
+  pastelCoralMat.roughness = 0.62;
+  pastelCoralMat.metallic = 0.02;
+
+  const pastelMintMat = new PBRMaterial('arch_artdeco_mint', scene);
+  pastelMintMat.albedoColor = new Color3(0.70, 0.91, 0.87);
+  pastelMintMat.roughness = 0.62;
+  pastelMintMat.metallic = 0.02;
+
+  const pastelIvoryMat = new PBRMaterial('arch_artdeco_ivory', scene);
+  pastelIvoryMat.albedoColor = new Color3(0.96, 0.93, 0.88);
+  pastelIvoryMat.roughness = 0.58;
+  pastelIvoryMat.metallic = 0.02;
+
+  const balconyGlassMat = new PBRMaterial('arch_balc_glass', scene);
+  balconyGlassMat.albedoColor = new Color3(0.18, 0.42, 0.58);
+  balconyGlassMat.metallic = 0.65;
+  balconyGlassMat.roughness = 0.08;
+  balconyGlassMat.alpha = 0.58;
+  balconyGlassMat.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHABLEND;
+  balconyGlassMat.environmentIntensity = 1.8;
+
+  const beaconRedMat = new PBRMaterial('arch_beacon_red', scene);
+  beaconRedMat.albedoColor = new Color3(1, 0.1, 0.1);
+  beaconRedMat.emissiveColor = new Color3(1, 0.08, 0.08);
+  beaconRedMat.emissiveIntensity = 3.2;
+  beaconRedMat.unlit = true;
+
+  type ArchStyle = 'condo-balcony' | 'stepped-glass' | 'ribbed-spire' | 'art-deco-hotel' | 'twin-fin';
+
+  // ---------------- 6. District Builders (AAA Miami Multi-Part Architecture!) ----------------
   const addTower = (
     parent: TransformNode,
     id: string,
@@ -1143,31 +1180,72 @@ export async function buildCoastalWorld(
     h: number,
     facadeIdx: number,
     neonHex: string,
-    opts?: { signText?: string; signSub?: string; artDeco?: boolean; addCollider?: boolean; includeMirror?: boolean }
+    opts?: {
+      signText?: string;
+      signSub?: string;
+      artDeco?: boolean;
+      archStyle?: ArchStyle;
+      addCollider?: boolean;
+      includeMirror?: boolean;
+    }
   ) => {
     const tRoot = new TransformNode(`tower_${id}`, scene);
     tRoot.parent = parent;
     tRoot.position.set(x, 0, z);
 
-    const podiumH = 8.5;
+    const style: ArchStyle =
+      opts?.archStyle ??
+      (opts?.artDeco
+        ? 'art-deco-hotel'
+        : (['condo-balcony', 'stepped-glass', 'ribbed-spire', 'twin-fin'][facadeIdx % 4] as ArchStyle));
+
+    const pastelChoices = [pastelCoralMat, pastelMintMat, pastelIvoryMat];
+    const trimMat =
+      style === 'art-deco-hotel'
+        ? pastelChoices[facadeIdx % pastelChoices.length]
+        : style === 'ribbed-spire' || style === 'condo-balcony'
+        ? whiteConcreteMat
+        : darkTrimMat;
+
+    // 1. Stepped Podium + Recessed Illuminated Lobby + Colonnade Pillars + Entrance Marquee
+    const podiumH = style === 'art-deco-hotel' ? 6.2 : 9.2;
     const podium = MeshBuilder.CreateBox(`podium_${id}`, { width: w, height: podiumH, depth: d }, scene);
     podium.position.y = podiumH / 2;
     podium.parent = tRoot;
-    podium.material = opts?.artDeco ? whiteStuccoMat : darkTrimMat;
+    podium.material = trimMat;
     podium.receiveShadows = true;
     if (opts?.includeMirror) mirrorIncludeMeshes.push(podium);
 
-    const lobby = MeshBuilder.CreateBox(`lobby_${id}`, { width: w + 0.16, height: 5.2, depth: d - 2.4 }, scene);
-    lobby.position.y = 2.8;
+    const lobby = MeshBuilder.CreateBox(`lobby_${id}`, { width: w + 0.14, height: Math.min(5.6, podiumH - 1.2), depth: d - 3.2 }, scene);
+    lobby.position.y = Math.min(5.6, podiumH - 1.2) * 0.5 + 0.1;
     lobby.parent = tRoot;
     lobby.material = lobbyGlassMat;
 
-    const awning = MeshBuilder.CreateBox(`awning_${id}`, { width: 3.0, height: 0.34, depth: d - 2.2 }, scene);
-    awning.position.set(w / 2 + 1.2, 5.6, 0);
-    awning.parent = tRoot;
-    awning.material = darkTrimMat;
+    // Entrance colonnade pillars facing main avenue (+X)
+    const pCount = Math.max(2, Math.floor(d / 6.5));
+    for (let pi = 0; pi < pCount; pi++) {
+      const pz = -d * 0.4 + (pi / Math.max(1, pCount - 1)) * d * 0.8;
+      const col = MeshBuilder.CreateBox(`col_${id}_${pi}`, { width: 0.65, height: podiumH - 0.5, depth: 0.65 }, scene);
+      col.position.set(w / 2 + 0.35, (podiumH - 0.5) / 2, pz);
+      col.parent = tRoot;
+      col.material = style === 'art-deco-hotel' ? whiteConcreteMat : trimMat;
+    }
 
-    // Cached UV-bucketed ambientCG facade (eliminates ~300+ duplicate texture handles on iOS Safari!)
+    const nMat = makeNeonMat(`neon_${id}`, neonHex, style === 'art-deco-hotel' ? 1.55 : 1.05);
+
+    const awning = MeshBuilder.CreateBox(`awning_${id}`, { width: 3.4, height: 0.42, depth: d - 2.0 }, scene);
+    awning.position.set(w / 2 + 1.45, Math.min(5.8, podiumH - 0.4), 0);
+    awning.parent = tRoot;
+    awning.material = style === 'art-deco-hotel' ? whiteConcreteMat : darkTrimMat;
+
+    // Glowing marquee trim edge under canopy (Ocean Drive signature from image_5!)
+    const awningLed = MeshBuilder.CreateBox(`awn_led_${id}`, { width: 0.18, height: 0.22, depth: d - 1.9 }, scene);
+    awningLed.position.set(w / 2 + 3.12, Math.min(5.8, podiumH - 0.4), 0);
+    awningLed.parent = tRoot;
+    awningLed.material = nMat;
+    if (opts?.includeMirror) mirrorIncludeMeshes.push(awningLed);
+
+    // Cached UV-bucketed ambientCG facade
     const fIdx = facadeIdx % facadeMats.length;
     const rawU = Math.max(1, Math.round(d / 12));
     const rawV = Math.max(2, Math.round(h / 18));
@@ -1190,29 +1268,158 @@ export async function buildCoastalWorld(
       facadeMaterials.push(baseMat);
     }
 
-    const shaftH = h - podiumH;
-    const shaft = MeshBuilder.CreateBox(`shaft_${id}`, { width: w * 0.86, height: shaftH, depth: d * 0.88 }, scene);
-    shaft.position.y = podiumH + shaftH / 2;
-    shaft.parent = tRoot;
-    shaft.material = baseMat;
-    if (opts?.includeMirror) {
-      shadowGen.addShadowCaster(shaft);
-      mirrorIncludeMeshes.push(shaft);
+    const shaftH = Math.max(6, h - podiumH);
+    const shaftW = w * (style === 'art-deco-hotel' ? 0.94 : 0.84);
+    const shaftD = d * (style === 'art-deco-hotel' ? 0.94 : 0.86);
+
+    if (style === 'twin-fin') {
+      // Modern twin-blade waterfront tower linked by skybridge (image_2 & image_4)
+      for (const s of [-1, 1]) {
+        const blade = MeshBuilder.CreateBox(`blade_${id}_${s}`, { width: shaftW * 0.44, height: shaftH, depth: shaftD * 0.92 }, scene);
+        blade.position.set(s * shaftW * 0.27, podiumH + shaftH / 2, 0);
+        blade.parent = tRoot;
+        blade.material = baseMat;
+        if (opts?.includeMirror) {
+          shadowGen.addShadowCaster(blade);
+          mirrorIncludeMeshes.push(blade);
+        }
+      }
+      const skyBridge = MeshBuilder.CreateBox(`skybr_${id}`, { width: shaftW * 0.22, height: 6.5, depth: shaftD * 0.56 }, scene);
+      skyBridge.position.set(0, podiumH + shaftH * 0.62, 0);
+      skyBridge.parent = tRoot;
+      skyBridge.material = balconyGlassMat;
+      const bridgeLed = MeshBuilder.CreateBox(`skybr_led_${id}`, { width: shaftW * 0.24, height: 0.65, depth: shaftD * 0.58 }, scene);
+      bridgeLed.position.set(0, podiumH + shaftH * 0.62 + 3.4, 0);
+      bridgeLed.parent = tRoot;
+      bridgeLed.material = nMat;
+    } else {
+      const shaft = MeshBuilder.CreateBox(`shaft_${id}`, { width: shaftW, height: shaftH, depth: shaftD }, scene);
+      shaft.position.y = podiumH + shaftH / 2;
+      shaft.parent = tRoot;
+      shaft.material = style === 'art-deco-hotel' ? trimMat : baseMat;
+      if (opts?.includeMirror) {
+        shadowGen.addShadowCaster(shaft);
+        mirrorIncludeMeshes.push(shaft);
+      }
+
+      // Overlay crisp illuminated window strip on Art Deco pastel hotels (image_5)
+      if (style === 'art-deco-hotel') {
+        const winCore = MeshBuilder.CreateBox(`ad_win_${id}`, { width: shaftW + 0.14, height: shaftH * 0.82, depth: shaftD + 0.14 }, scene);
+        winCore.position.y = podiumH + shaftH * 0.5;
+        winCore.parent = tRoot;
+        winCore.material = baseMat;
+        // Horizontal Art Deco eyebrow ledges
+        const bands = Math.max(2, Math.floor(shaftH / 6.5));
+        for (let bi = 1; bi <= bands; bi++) {
+          const by = podiumH + (bi / bands) * shaftH * 0.92;
+          const ledge = MeshBuilder.CreateBox(`ad_l_${id}_${bi}`, { width: shaftW + 0.9, height: 0.36, depth: shaftD + 0.9 }, scene);
+          ledge.position.y = by;
+          ledge.parent = tRoot;
+          ledge.material = whiteConcreteMat;
+        }
+      }
     }
 
-    const crownH = 8.0;
-    const crown = MeshBuilder.CreateBox(`crown_${id}`, { width: w * 0.62, height: crownH, depth: d * 0.64 }, scene);
-    crown.position.y = h + crownH / 2;
-    crown.parent = tRoot;
-    crown.material = opts?.artDeco ? whiteStuccoMat : darkTrimMat;
-    if (opts?.includeMirror) mirrorIncludeMeshes.push(crown);
+    // 2. Signature Architectural Mid-Detail (Wraparound Balconies / Ribs / Vertical Light Blades)
+    if (style === 'condo-balcony' && !isMobile) {
+      const floorStep = shaftH > 90 ? 11.5 : 8.5;
+      const levels = Math.min(10, Math.floor(shaftH / floorStep));
+      for (let li = 1; li <= levels; li++) {
+        const ly = podiumH + (li / (levels + 0.5)) * shaftH;
+        const slab = MeshBuilder.CreateBox(`balc_${id}_${li}`, { width: shaftW + 2.3, height: 0.52, depth: shaftD + 2.3 }, scene);
+        slab.position.y = ly;
+        slab.parent = tRoot;
+        slab.material = whiteConcreteMat;
+        // Tinted wraparound balcony glass parapet on hero beachfront towers
+        if (opts?.includeMirror && li % 2 === 0) {
+          const rail = MeshBuilder.CreateBox(`brail_${id}_${li}`, { width: shaftW + 2.25, height: 1.15, depth: shaftD + 2.25 }, scene);
+          rail.position.y = ly + 0.78;
+          rail.parent = tRoot;
+          rail.material = balconyGlassMat;
+        }
+      }
+    } else if (style === 'ribbed-spire') {
+      // Sculpted Miami Biscayne concrete corner ribs (image_3)
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const rib = MeshBuilder.CreateBox(`rib_${id}_${sx}_${sz}`, { width: 1.8, height: shaftH + 2.2, depth: 1.8 }, scene);
+          rib.position.set(sx * (shaftW * 0.5), podiumH + shaftH * 0.5, sz * (shaftD * 0.5));
+          rib.parent = tRoot;
+          rib.material = whiteConcreteMat;
+        }
+      }
+      // Mid-face vertical structural fins
+      if (!isMobile) {
+        for (const fz of [-0.22, 0.22]) {
+          const fin = MeshBuilder.CreateBox(`vfin_${id}_${fz}`, { width: 0.85, height: shaftH, depth: 0.65 }, scene);
+          fin.position.set(shaftW * 0.5 + 0.25, podiumH + shaftH * 0.5, fz * shaftD);
+          fin.parent = tRoot;
+          fin.material = whiteConcreteMat;
+        }
+      }
+    } else if (style === 'stepped-glass') {
+      // Dramatic vertical LED light blades rising up corner edges (image_2!)
+      for (const sz of [-1, 1]) {
+        const bladeLed = MeshBuilder.CreateBox(`vled_${id}_${sz}`, { width: 0.45, height: shaftH * 0.92, depth: 0.45 }, scene);
+        bladeLed.position.set(shaftW * 0.5 + 0.16, podiumH + shaftH * 0.48, sz * (shaftD * 0.44));
+        bladeLed.parent = tRoot;
+        bladeLed.material = nMat;
+      }
+      // Illuminated horizontal sky-lobby band mid-height
+      const skyBand = MeshBuilder.CreateBox(`skyb_${id}`, { width: shaftW + 0.8, height: 1.2, depth: shaftD + 0.8 }, scene);
+      skyBand.position.y = podiumH + shaftH * 0.56;
+      skyBand.parent = tRoot;
+      skyBand.material = nMat;
+    }
 
-    const nMat = makeNeonMat(`neon_${id}`, neonHex, 1.0);
-    const strip = MeshBuilder.CreateBox(`nstrip_${id}`, { width: w * 0.64, height: 0.72, depth: d * 0.66 }, scene);
-    strip.position.y = h + crownH - 0.45;
-    strip.parent = tRoot;
-    strip.material = nMat;
-    if (opts?.includeMirror) mirrorIncludeMeshes.push(strip);
+    // 3. Stepped Crown, Mechanical Penthouse, Rooftop Neon Cube & Aviation Spires
+    if (style === 'art-deco-hotel') {
+      // Ziggurat Art Deco parapet + glowing neon rooftop cube (image_5!)
+      const z1 = MeshBuilder.CreateBox(`zig1_${id}`, { width: shaftW * 0.68, height: 3.4, depth: shaftD * 0.56 }, scene);
+      z1.position.y = h + 1.7;
+      z1.parent = tRoot;
+      z1.material = trimMat;
+      const zStrip = MeshBuilder.CreateBox(`zstrip_${id}`, { width: shaftW * 0.72, height: 0.52, depth: shaftD * 0.6 }, scene);
+      zStrip.position.y = h + 3.2;
+      zStrip.parent = tRoot;
+      zStrip.material = nMat;
+      const cube = MeshBuilder.CreateBox(`rcube_${id}`, { width: 4.2, height: 3.8, depth: 4.2 }, scene);
+      cube.position.set(shaftW * 0.16, h + 5.2, 0);
+      cube.parent = tRoot;
+      cube.material = nMat;
+    } else {
+      const tier1H = style === 'stepped-glass' ? 11.0 : 7.5;
+      const tier1 = MeshBuilder.CreateBox(`crown_${id}`, { width: w * 0.64, height: tier1H, depth: d * 0.66 }, scene);
+      tier1.position.y = h + tier1H / 2;
+      tier1.parent = tRoot;
+      tier1.material = trimMat;
+      if (opts?.includeMirror) mirrorIncludeMeshes.push(tier1);
+
+      const strip = MeshBuilder.CreateBox(`nstrip_${id}`, { width: w * 0.66, height: 0.78, depth: d * 0.68 }, scene);
+      strip.position.y = h + tier1H - 0.45;
+      strip.parent = tRoot;
+      strip.material = nMat;
+      if (opts?.includeMirror) mirrorIncludeMeshes.push(strip);
+
+      // Upper mechanical penthouse tier + HVAC units
+      const tier2H = 5.4;
+      const tier2 = MeshBuilder.CreateBox(`pent_${id}`, { width: w * 0.36, height: tier2H, depth: d * 0.38 }, scene);
+      tier2.position.y = h + tier1H + tier2H / 2;
+      tier2.parent = tRoot;
+      tier2.material = darkTrimMat;
+
+      if (style === 'ribbed-spire' || h >= 100) {
+        const spireH = h >= 130 ? 28 : 16;
+        const spire = MeshBuilder.CreateCylinder(`spire_${id}`, { diameterTop: 0.18, diameterBottom: 0.85, height: spireH, tessellation: 6 }, scene);
+        spire.position.y = h + tier1H + tier2H + spireH / 2;
+        spire.parent = tRoot;
+        spire.material = whiteConcreteMat;
+        const beacon = MeshBuilder.CreateSphere(`bcn_${id}`, { diameter: 1.0, segments: 6 }, scene);
+        beacon.position.y = h + tier1H + tier2H + spireH + 0.3;
+        beacon.parent = tRoot;
+        beacon.material = beaconRedMat;
+      }
+    }
 
     if (opts?.signText) {
       const sTex = createNeonSignTexture(scene, opts.signText, opts.signSub || '', neonHex);
@@ -1220,12 +1427,12 @@ export async function buildCoastalWorld(
       sMat.albedoTexture = sTex;
       sMat.emissiveTexture = sTex;
       sMat.emissiveColor = Color3.White();
-      sMat.emissiveIntensity = 0.6;
+      sMat.emissiveIntensity = 0.78;
       sMat.unlit = true;
-      neonMaterials.push({ mat: sMat, baseColor: Color3.White(), mult: 0.9 });
+      neonMaterials.push({ mat: sMat, baseColor: Color3.White(), mult: 1.0 });
 
-      const signBoard = MeshBuilder.CreateBox(`sboard_${id}`, { width: 0.6, height: 3.4, depth: Math.min(10, d * 0.45) }, scene);
-      signBoard.position.set(w / 2 + 0.45, 9.8, 0);
+      const signBoard = MeshBuilder.CreateBox(`sboard_${id}`, { width: 0.65, height: 3.6, depth: Math.min(11, d * 0.48) }, scene);
+      signBoard.position.set(w / 2 + 0.48, podiumH + 1.4, 0);
       signBoard.parent = tRoot;
       signBoard.material = sMat;
       if (opts?.includeMirror) mirrorIncludeMeshes.push(signBoard);
@@ -1239,44 +1446,86 @@ export async function buildCoastalWorld(
   // --- DISTRICT: Luxury Skyscraper District (Hero Phase 1 Strip) ---
   onProgress?.('Building Luxury Skyscraper & Downtown Districts...');
   const skyChunk = registerChunk('skyscrapers', -60, -10, 420, false);
-  const heroTowers = [
-    { x: -33, z: -135, w: 26, d: 28, h: 72, fi: 0, ne: '#00f0ff', s: 'AZURE', sub: 'BAY RESIDENCES' },
-    { x: -32, z: -90, w: 24, d: 24, h: 46, fi: 2, ne: '#ff2f92', s: 'MIRAGE', sub: 'HOTEL & CLUB', ad: true },
-    { x: -34, z: -52, w: 28, d: 26, h: 86, fi: 4, ne: '#ff9d2e', s: 'SOLARIS', sub: 'OCEAN GRAND' },
-    { x: -33, z: -22, w: 24, d: 22, h: 98, fi: 1, ne: '#00f0ff', s: 'VICE COAST', sub: 'TOWER ONE' },
-    { x: -33, z: 32, w: 24, d: 24, h: 58, fi: 3, ne: '#ff3b7f', s: 'PALM ROYALE', sub: 'CASINO & SPA', ad: true },
-    { x: -35, z: 72, w: 28, d: 28, h: 118, fi: 2, ne: '#a855f7', s: 'APEX', sub: 'BILLIONAIRE CLUB' },
-    { x: -33, z: 114, w: 26, d: 26, h: 74, fi: 0, ne: '#00ffd5', s: 'CORAL', sub: 'SUITES & MARINA' },
-    { x: -34, z: 158, w: 28, d: 28, h: 92, fi: 4, ne: '#ff6f2e', s: 'STARLIGHT', sub: 'PENTHOUSES', ad: true },
+  const heroTowers: Array<{
+    x: number; z: number; w: number; d: number; h: number; fi: number; ne: string;
+    s?: string; sub?: string; ad?: boolean; archStyle?: ArchStyle;
+  }> = [
+    { x: -33, z: -135, w: 26, d: 28, h: 72, fi: 0, ne: '#00f0ff', s: 'AZURE', sub: 'BAY RESIDENCES', archStyle: 'condo-balcony' },
+    { x: -32, z: -90, w: 24, d: 24, h: 42, fi: 2, ne: '#ff2f92', s: 'MIRAGE', sub: 'OCEAN DECO HOTEL', ad: true, archStyle: 'art-deco-hotel' },
+    { x: -34, z: -52, w: 28, d: 26, h: 88, fi: 4, ne: '#ff9d2e', s: 'SOLARIS', sub: 'OCEAN GRAND', archStyle: 'stepped-glass' },
+    { x: -33, z: -22, w: 24, d: 22, h: 102, fi: 1, ne: '#00f0ff', s: 'VICE COAST', sub: 'TOWER ONE', archStyle: 'ribbed-spire' },
+    { x: -33, z: 32, w: 24, d: 24, h: 48, fi: 3, ne: '#ff3b7f', s: 'PALM ROYALE', sub: 'CASINO & SPA', ad: true, archStyle: 'art-deco-hotel' },
+    { x: -35, z: 72, w: 28, d: 28, h: 122, fi: 2, ne: '#a855f7', s: 'APEX', sub: 'BILLIONAIRE CLUB', archStyle: 'twin-fin' },
+    { x: -33, z: 114, w: 26, d: 26, h: 78, fi: 0, ne: '#00ffd5', s: 'CORAL', sub: 'SUITES & MARINA', archStyle: 'condo-balcony' },
+    { x: -34, z: 158, w: 28, d: 28, h: 92, fi: 4, ne: '#ff6f2e', s: 'STARLIGHT', sub: 'PENTHOUSES', ad: true, archStyle: 'stepped-glass' },
     // Second row high-rises between Oceanfront & Biscayne
-    { x: -96, z: -120, w: 32, d: 30, h: 110, fi: 3, ne: '#00d8ff' },
-    { x: -96, z: -60, w: 34, d: 30, h: 138, fi: 2, ne: '#ff2f92' },
-    { x: -96, z: 54, w: 34, d: 32, h: 148, fi: 1, ne: '#f59e0b' },
-    { x: -96, z: 120, w: 32, d: 30, h: 122, fi: 4, ne: '#00f0ff' },
+    { x: -96, z: -120, w: 32, d: 30, h: 114, fi: 3, ne: '#00d8ff', archStyle: 'ribbed-spire' },
+    { x: -96, z: -60, w: 34, d: 30, h: 142, fi: 2, ne: '#ff2f92', archStyle: 'stepped-glass' },
+    { x: -96, z: 54, w: 34, d: 32, h: 154, fi: 1, ne: '#f59e0b', archStyle: 'twin-fin' },
+    { x: -96, z: 120, w: 32, d: 30, h: 126, fi: 4, ne: '#00f0ff', archStyle: 'condo-balcony' },
   ];
   for (const [i, t] of heroTowers.entries()) {
     addTower(skyChunk, `hero_${i}`, t.x, t.z, t.w, t.d, t.h, t.fi, t.ne, {
       signText: t.s,
       signSub: t.sub,
       artDeco: t.ad,
+      archStyle: t.archStyle,
       includeMirror: i < 8,
     });
   }
 
+  // Elevated Miami Metromover-style Transit Viaduct running along x = -62 (image_2.png!)
+  const metroChunk = registerChunk('metromover', -62, 0, 480, false);
+  const mDeck = MeshBuilder.CreateBox('metro_deck', { width: 6.2, height: 1.4, depth: 340 }, scene);
+  mDeck.position.set(-62, 11.2, 10);
+  mDeck.parent = metroChunk;
+  mDeck.material = whiteConcreteMat;
+  for (const mSide of [-3.18, 3.18]) {
+    const mLed = MeshBuilder.CreateBox(`metro_led_${mSide}`, { width: 0.24, height: 0.36, depth: 340 }, scene);
+    mLed.position.set(-62 + mSide, 11.4, 10);
+    mLed.parent = metroChunk;
+    mLed.material = neonTunnelCyan;
+  }
+  for (let mz = -150; mz <= 170; mz += 32) {
+    if (Math.abs(mz) < 12) continue;
+    const pier = MeshBuilder.CreateCylinder(`metro_pier_${mz}`, { diameter: 2.1, height: 11.0, tessellation: 8 }, scene);
+    pier.position.set(-62, 5.5, mz);
+    pier.parent = metroChunk;
+    pier.material = whiteConcreteMat;
+  }
+
   // --- DISTRICT: Downtown Business District ---
   const dtChunk = registerChunk('downtown', -180, 40, 420, false);
-  const dtTowers = [
-    { x: -180, z: -120, w: 28, d: 28, h: 128, fi: 1, ne: '#38bdf8' },
-    { x: -180, z: -55, w: 30, d: 26, h: 142, fi: 2, ne: '#f59e0b' },
-    { x: -180, z: 52, w: 28, d: 28, h: 158, fi: 3, ne: '#00f0ff', s: 'VICE FIN.', sub: 'PLAZA TOWER' },
-    { x: -180, z: 118, w: 30, d: 28, h: 112, fi: 0, ne: '#60a5fa' },
-    { x: -268, z: -90, w: 32, d: 32, h: 98, fi: 4, ne: '#a855f7' },
-    { x: -268, z: -15, w: 30, d: 30, h: 134, fi: 1, ne: '#00ffd5' },
-    { x: -268, z: 65, w: 32, d: 30, h: 124, fi: 2, ne: '#ff3b7f' },
-    { x: -268, z: 155, w: 32, d: 28, h: 86, fi: 3, ne: '#f59e0b' },
+  const dtTowers: Array<{
+    x: number; z: number; w: number; d: number; h: number; fi: number; ne: string;
+    s?: string; sub?: string; archStyle?: ArchStyle;
+  }> = [
+    { x: -180, z: -120, w: 28, d: 28, h: 128, fi: 1, ne: '#38bdf8', archStyle: 'condo-balcony' },
+    { x: -180, z: -55, w: 30, d: 26, h: 146, fi: 2, ne: '#f59e0b', archStyle: 'stepped-glass' },
+    { x: -180, z: 52, w: 28, d: 28, h: 162, fi: 3, ne: '#00f0ff', s: 'VICE FIN.', sub: 'PLAZA TOWER', archStyle: 'ribbed-spire' },
+    { x: -180, z: 118, w: 30, d: 28, h: 114, fi: 0, ne: '#60a5fa', archStyle: 'twin-fin' },
+    { x: -268, z: -90, w: 32, d: 32, h: 98, fi: 4, ne: '#a855f7', archStyle: 'condo-balcony' },
+    { x: -268, z: -15, w: 30, d: 30, h: 134, fi: 1, ne: '#00ffd5', archStyle: 'ribbed-spire' },
+    { x: -268, z: 65, w: 32, d: 30, h: 124, fi: 2, ne: '#ff3b7f', archStyle: 'stepped-glass' },
+    { x: -268, z: 155, w: 32, d: 28, h: 86, fi: 3, ne: '#f59e0b', archStyle: 'twin-fin' },
   ];
   for (const [i, t] of dtTowers.entries()) {
-    addTower(dtChunk, `dt_${i}`, t.x, t.z, t.w, t.d, t.h, t.fi, t.ne, { signText: t.s, signSub: t.sub });
+    addTower(dtChunk, `dt_${i}`, t.x, t.z, t.w, t.d, t.h, t.fi, t.ne, { signText: t.s, signSub: t.sub, archStyle: t.archStyle });
+  }
+
+  // Horizon Construction Cranes (signature Miami skyline detail from image_4.png!)
+  if (!isMobile) {
+    for (const [ci, cx, cz, ch] of [[0, -252, -140, 128], [1, -110, 168, 118]]) {
+      const mast = MeshBuilder.CreateBox(`crane_m_${ci}`, { width: 2.2, height: ch, depth: 2.2 }, scene);
+      mast.position.set(cx, ch / 2, cz);
+      mast.parent = dtChunk;
+      mast.material = beaconRedMat;
+      const jib = MeshBuilder.CreateBox(`crane_j_${ci}`, { width: 42, height: 1.6, depth: 1.6 }, scene);
+      jib.position.set(cx + 12, ch + 0.8, cz);
+      jib.rotation.y = ci * 0.8;
+      jib.parent = dtChunk;
+      jib.material = whiteConcreteMat;
+    }
   }
 
   // --- DISTRICT: Miracle Mile Shopping District ---
@@ -1291,7 +1540,7 @@ export async function buildCoastalWorld(
     { x: -180, z: 345, w: 28, d: 26, h: 28, ne: '#ff2f92', s: 'ATELIER', sub: 'NIGHT MARKET' },
   ];
   for (const [i, b] of boutiques.entries()) {
-    addTower(shopChunk, `shop_${i}`, b.x, b.z, b.w, b.d, b.h, i % 5, b.ne, { signText: b.s, signSub: b.sub, artDeco: true });
+    addTower(shopChunk, `shop_${i}`, b.x, b.z, b.w, b.d, b.h, i % 5, b.ne, { signText: b.s, signSub: b.sub, artDeco: true, archStyle: 'art-deco-hotel' });
   }
 
   // --- DISTRICT: Marina & Yacht Harbour (Starlight Marina) ---
@@ -1793,14 +2042,35 @@ export async function buildCoastalWorld(
 
   // Beachfront Hero Palms (always visible for iconic skyline silhouette)
   const heroPalmChunk = registerChunk('beachfront_palms', 0, 0, 520, false);
+  // Signature Ocean Drive neon trunk LED wraps (image_5.png) — glow in sunset/night/rain!
+  const palmNeonColors = ['#00f0ff', '#ff2f92', '#34d399', '#a855f7'];
+  const palmNeonMats = palmNeonColors.map((hx, idx) => makeNeonMat(`palm_neon_${idx}`, hx, 0.95));
   let pi = 0;
   for (let pz = -360; pz <= 360; pz += 22) {
     if (Math.abs(pz - 0) < 15 || Math.abs(pz - 220) < 15 || Math.abs(pz + 180) < 15) continue;
     const useB = pi % 2 === 0;
     const ep = placeClone(useB ? palmB : palmA, heroPalmChunk, `palm_e_${pi}`, 15.2, 0.2, pz, pi * 1.9, 0.9 + (pi % 3) * 0.12, Math.abs(pz) < 140, Math.abs(pz) < 160);
-    if (ep) palmNodes.push({ node: ep, baseRotZ: 0.025, baseRotX: 0.015, phase: pi * 0.9, speed: 0.8 });
+    if (ep) {
+      palmNodes.push({ node: ep, baseRotZ: 0.025, baseRotX: 0.015, phase: pi * 0.9, speed: 0.8 });
+      if (Math.abs(pz) < 170 && (!isMobile || pi % 2 === 0)) {
+        const wrap = MeshBuilder.CreateCylinder(`palm_wrap_e_${pi}`, { diameter: 0.42, height: 3.4, tessellation: 6 }, scene);
+        wrap.position.set(15.2, 2.3, pz);
+        wrap.parent = heroPalmChunk;
+        wrap.material = palmNeonMats[pi % palmNeonMats.length];
+        mirrorIncludeMeshes.push(wrap);
+      }
+    }
     const wp = placeClone(useB ? palmA : palmB, heroPalmChunk, `palm_w_${pi}`, -11.4, 0.18, pz + 10, pi * 2.4, 0.94 + ((pi + 1) % 3) * 0.1, Math.abs(pz) < 140, Math.abs(pz) < 160);
-    if (wp) palmNodes.push({ node: wp, baseRotZ: -0.02, baseRotX: 0.015, phase: pi * 1.2 + 1.5, speed: 0.74 });
+    if (wp) {
+      palmNodes.push({ node: wp, baseRotZ: -0.02, baseRotX: 0.015, phase: pi * 1.2 + 1.5, speed: 0.74 });
+      if (Math.abs(pz) < 170 && (!isMobile || pi % 2 === 0)) {
+        const wrapW = MeshBuilder.CreateCylinder(`palm_wrap_w_${pi}`, { diameter: 0.42, height: 3.4, tessellation: 6 }, scene);
+        wrapW.position.set(-11.4, 2.3, pz + 10);
+        wrapW.parent = heroPalmChunk;
+        wrapW.material = palmNeonMats[(pi + 2) % palmNeonMats.length];
+        mirrorIncludeMeshes.push(wrapW);
+      }
+    }
     pi++;
   }
 
@@ -1932,9 +2202,9 @@ export async function buildCoastalWorld(
     roadMat.albedoColor = new Color3(1 - preset.wetness * 0.34, 1 - preset.wetness * 0.32, 1 - preset.wetness * 0.28);
     roadMat.environmentIntensity = 0.95 + preset.wetness * 0.9;
 
-    const wetAlpha = preset.id === 'rain' ? 0.78 : preset.id === 'night' ? 0.22 : 0.0;
+    const wetAlpha = preset.id === 'rain' ? 0.9 : preset.id === 'night' ? 0.28 : 0.0;
     wetOverlayMat.alpha = wetAlpha;
-    wetOverlayMat.emissiveIntensity = preset.id === 'rain' ? 0.76 : preset.id === 'night' ? 0.28 : 0.0;
+    wetOverlayMat.emissiveIntensity = preset.id === 'rain' ? 0.95 : preset.id === 'night' ? 0.34 : 0.0;
 
     lastCarMeshes = carMeshes;
     lastWetAlpha = wetAlpha;

@@ -258,6 +258,52 @@ export function isDrivablePosition(x: number, z: number): boolean {
   return isOnLand(x, z);
 }
 
+export interface BuildingFootprint {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  h: number;
+  district?: DistrictId;
+}
+
+export const BUILDING_FOOTPRINTS: BuildingFootprint[] = [
+  // Luxury Skyscraper Row (Oceanfront West)
+  { x: -33, z: -135, w: 26, d: 28, h: 72, district: 'skyscrapers' },
+  { x: -32, z: -90, w: 24, d: 24, h: 46, district: 'skyscrapers' },
+  { x: -34, z: -52, w: 28, d: 26, h: 86, district: 'skyscrapers' },
+  { x: -33, z: -22, w: 24, d: 22, h: 98, district: 'skyscrapers' },
+  { x: -33, z: 32, w: 24, d: 24, h: 58, district: 'skyscrapers' },
+  { x: -35, z: 72, w: 28, d: 28, h: 118, district: 'skyscrapers' },
+  { x: -33, z: 114, w: 26, d: 26, h: 74, district: 'skyscrapers' },
+  { x: -34, z: 158, w: 28, d: 28, h: 92, district: 'skyscrapers' },
+  // Second Row High-Rises
+  { x: -96, z: -120, w: 32, d: 30, h: 110, district: 'skyscrapers' },
+  { x: -96, z: -60, w: 34, d: 30, h: 138, district: 'skyscrapers' },
+  { x: -96, z: 54, w: 34, d: 32, h: 148, district: 'skyscrapers' },
+  { x: -96, z: 120, w: 32, d: 30, h: 122, district: 'skyscrapers' },
+  // Downtown Business District
+  { x: -180, z: -120, w: 28, d: 28, h: 128, district: 'downtown' },
+  { x: -180, z: -55, w: 30, d: 26, h: 142, district: 'downtown' },
+  { x: -180, z: 52, w: 28, d: 28, h: 158, district: 'downtown' },
+  { x: -180, z: 118, w: 30, d: 28, h: 112, district: 'downtown' },
+  { x: -268, z: -90, w: 32, d: 32, h: 98, district: 'downtown' },
+  { x: -268, z: -15, w: 30, d: 30, h: 134, district: 'downtown' },
+  { x: -268, z: 65, w: 32, d: 30, h: 124, district: 'downtown' },
+  { x: -268, z: 155, w: 32, d: 28, h: 86, district: 'downtown' },
+  // Miracle Mile Shopping District
+  { x: -34, z: 268, w: 24, d: 22, h: 18, district: 'shopping' },
+  { x: -34, z: 325, w: 24, d: 22, h: 20, district: 'shopping' },
+  { x: -34, z: 382, w: 24, d: 22, h: 16, district: 'shopping' },
+  { x: -96, z: 270, w: 30, d: 24, h: 22, district: 'shopping' },
+  { x: -96, z: 335, w: 30, d: 26, h: 24, district: 'shopping' },
+  { x: -180, z: 272, w: 28, d: 24, h: 26, district: 'shopping' },
+  { x: -180, z: 345, w: 28, d: 26, h: 28, district: 'shopping' },
+  // Marina Yacht Club & Towers
+  { x: 228, z: 45, w: 22, d: 32, h: 16, district: 'marina' },
+  { x: 228, z: 145, w: 24, d: 28, h: 22, district: 'marina' },
+];
+
 /** Resolve smooth sliding collisions against building AABBs & bridge/tunnel walls */
 export function resolveCollisions(
   x: number,

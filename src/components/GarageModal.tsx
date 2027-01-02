@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Car, Check, Lock, Palette, Wrench, X } from 'lucide-react';
+import { Car, Check, Lock, Palette, Volume2, Wrench, X } from 'lucide-react';
 import {
   BODYKIT_OPTIONS,
   CALIPER_SWATCHES,
@@ -27,6 +27,7 @@ interface Props {
   onBuyCar: (id: CarId) => void;
   onCustomize: (patch: Partial<CarCustomization>) => void;
   onBuyUpgrade: (key: UpgradeKey) => void;
+  onRevEngine: (active: boolean) => void;
 }
 
 type GarageTab = 'cars' | 'style' | 'tuning';
@@ -54,6 +55,7 @@ export function GarageModal({
   onBuyCar,
   onCustomize,
   onBuyUpgrade,
+  onRevEngine,
 }: Props) {
   const [tab, setTab] = useState<GarageTab>('cars');
   const spec = CAR_MAP[previewCarId];
@@ -244,9 +246,22 @@ export function GarageModal({
           <X size={16} /> DRIVE
         </button>
 
-        <div className="vc-panel-label" style={{ marginTop: 12 }}>{spec.category} • {spec.soundType.toUpperCase()}</div>
+        <div className="vc-panel-label" style={{ marginTop: 12 }}>{spec.category} • {spec.engineConfigLabel}</div>
         <div className="vc-spec-title">{spec.name}</div>
         <div className="vc-spec-sub">{spec.inspiredBy} • {spec.weightKg} kg</div>
+
+        <button
+          id="garage-rev-btn"
+          className="vc-rev-btn"
+          onPointerDown={() => onRevEngine(true)}
+          onPointerUp={() => onRevEngine(false)}
+          onPointerLeave={() => onRevEngine(false)}
+          onPointerCancel={() => onRevEngine(false)}
+        >
+          <Volume2 size={14} />
+          <span>HOLD TO REV ENGINE</span>
+        </button>
+        <div className="vc-audio-source-note">{spec.audioSourceLabel}</div>
 
         <div className="vc-spec-bars">
           <StatBar label="TOP SPD" value={stats.topSpeedKmh} max={430} suffix=" km/h" />

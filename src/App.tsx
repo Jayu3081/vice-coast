@@ -5,7 +5,7 @@ import { GarageModal } from './components/GarageModal';
 import { HudOverlay } from './components/HudOverlay';
 import { JayuBadge } from './components/JayuBadge';
 import { SettingsModal } from './components/SettingsModal';
-import { detectDeviceCapabilities } from './game/graphicsPresets';
+import { detectDeviceCapabilities, presetToManualSettings } from './game/graphicsPresets';
 import { createInitialProgression } from './game/progressionStore';
 import { ViceCoastEngine } from './game/ViceCoastEngine';
 import {
@@ -17,6 +17,7 @@ import {
   type DistrictId,
   type DrivingInput,
   type EnvironmentId,
+  type ManualGraphicsSettings,
   type QualityTier,
   type RaceId,
   type UpgradeKey,
@@ -101,18 +102,8 @@ const INITIAL_SNAP: ViceCoastSnapshot = {
     resultXp: 0,
     rivals: [],
   },
-  police: {
-    wantedStars: 0,
-    heat: 0,
-    evading: false,
-    escapeProgress: 0,
-    bustProgress: 0,
-    unitsActive: 0,
-    roadblocksActive: 0,
-    outcomeToast: null,
-    units: [],
-    roadblocks: [],
-  },
+  gpsWaypoint: null,
+  activeAudioLabel: '',
   eventNotice: null,
 };
 
@@ -128,6 +119,7 @@ export function App() {
   const [snap, setSnap] = useState<ViceCoastSnapshot>(INITIAL_SNAP);
   const [device, setDevice] = useState<DeviceMode>(caps.detectedDevice);
   const [quality, setQuality] = useState<QualityTier>(caps.recommendedPreset);
+  const [manualGraphics, setManualGraphics] = useState<ManualGraphicsSettings>(() => presetToManualSettings(caps.recommendedPreset));
   const [showEvents, setShowEvents] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -174,8 +166,18 @@ export function App() {
   };
   const handleQuality = (q: QualityTier) => {
     setQuality(q);
+    setManualGraphics(presetToManualSettings(q));
     engineRef.current?.setDeviceAndQuality(device, q);
   };
+  const handleManualGraphics = (patch: Partial<ManualGraphicsSettings>) => {
+    setManualGraphics((prev) => {
+      const next = { ...prev, ...patch };
+      engineRef.current?.applyManualGraphics(next);
+      return next;
+    });
+  };
+  const handleSetWaypoint = (wp: [number, number] | null) => engineRef.current?.setGpsWaypoint(wp);
+  const handleGarageRev = (active: boolean) => engineRef.current?.setGarageRev(active);
   const handleEnv = (env: EnvironmentId) => void engineRef.current?.setEnvironment(env);
   const handleCam = (cam: CameraMode) => engineRef.current?.setCamera(cam);
   const handlePaint = (id: string) => engineRef.current?.setPaint(id);
@@ -222,10 +224,7 @@ export function App() {
     engineRef.current?.startRace(id);
   };
   const handleAbortRace = () => engineRef.current?.abortRace();
-  const handleTriggerPursuit = () => {
-    const cur = snap.police.wantedStars;
-    engineRef.current?.triggerPursuit(cur < 5 ? cur + 1 : 5);
-  };
+
 
   return (
     <div className={`vc-root ${device === 'mobile' ? 'vc-mobile-mode' : ''}`}>
@@ -304,7 +303,7 @@ export function App() {
             setShowEvents(false);
             setShowSettings(true);
           }}
-          onTriggerPursuit={handleTriggerPursuit}
+          onSetWaypoint={handleSetWaypoint}
           onAbortRace={handleAbortRace}
         />
       )}
@@ -318,6 +317,7 @@ export function App() {
           onBuyCar={handleBuyCar}
           onCustomize={handleCustomize}
           onBuyUpgrade={handleBuyUpgrade}
+          onRevEngine={handleGarageRev}
         />
       )}
 
@@ -334,12 +334,14 @@ export function App() {
           device={device}
           quality={quality}
           recommendedPreset={caps.recommendedPreset}
+          manualGraphics={manualGraphics}
           env={snap.env}
           muted={muted}
           volume={volume}
           mouseSensitivity={mouseSensitivity}
           onDeviceChange={handleDevice}
           onQualityChange={handleQuality}
+          onManualGraphicsChange={handleManualGraphics}
           onEnvChange={handleEnv}
           onToggleMute={handleMute}
           onVolumeChange={handleVolume}

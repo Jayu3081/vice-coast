@@ -1,19 +1,27 @@
 import { useState } from 'react';
-import { Monitor, Play, RotateCcw, Smartphone, Volume2, VolumeX, X } from 'lucide-react';
+import { Monitor, Play, RotateCcw, SlidersHorizontal, Smartphone, Volume2, VolumeX, X } from 'lucide-react';
 import { ENV_ORDER } from '../game/environments';
 import { GRAPHICS_PRESETS, PRESET_ORDER } from '../game/graphicsPresets';
-import { JAYU_YOUTUBE_URL, type DeviceMode, type EnvironmentId, type QualityTier } from '../types';
+import {
+  JAYU_YOUTUBE_URL,
+  type DeviceMode,
+  type EnvironmentId,
+  type ManualGraphicsSettings,
+  type QualityTier,
+} from '../types';
 
 interface Props {
   device: DeviceMode;
   quality: QualityTier;
   recommendedPreset: QualityTier;
+  manualGraphics: ManualGraphicsSettings;
   env: EnvironmentId;
   muted: boolean;
   volume: number;
   mouseSensitivity: number;
   onDeviceChange: (d: DeviceMode) => void;
   onQualityChange: (q: QualityTier) => void;
+  onManualGraphicsChange: (patch: Partial<ManualGraphicsSettings>) => void;
   onEnvChange: (env: EnvironmentId) => void;
   onToggleMute: () => void;
   onVolumeChange: (v: number) => void;
@@ -26,12 +34,14 @@ export function SettingsModal({
   device,
   quality,
   recommendedPreset,
+  manualGraphics,
   env,
   muted,
   volume,
   mouseSensitivity,
   onDeviceChange,
   onQualityChange,
+  onManualGraphicsChange,
   onEnvChange,
   onToggleMute,
   onVolumeChange,
@@ -40,10 +50,11 @@ export function SettingsModal({
   onClose,
 }: Props) {
   const [confirmReset, setConfirmReset] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   return (
     <div className="vc-modal-backdrop" id="settings-modal">
-      <div className="vc-settings-card">
+      <div className="vc-settings-card vc-settings-wide">
         <div className="vc-events-head">
           <div>
             <div className="vc-panel-label" style={{ marginBottom: 2 }}>VICE COAST CONFIGURATION</div>
@@ -76,8 +87,17 @@ export function SettingsModal({
               </button>
             </div>
 
-            <div className="vc-section-label">GRAPHICS PRESET</div>
-            <div className="vc-quality-row vc-quality-five" style={{ marginBottom: 14 }}>
+            <div className="vc-section-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>GRAPHICS PRESET (6 TIERS)</span>
+              <button
+                id="toggle-adv-gfx-btn"
+                className={`vc-chip ${showAdvanced ? 'active' : ''}`}
+                onClick={() => setShowAdvanced((v) => !v)}
+              >
+                <SlidersHorizontal size={11} /> <span>ADVANCED</span>
+              </button>
+            </div>
+            <div className="vc-quality-row vc-quality-six" style={{ marginBottom: 14 }}>
               {PRESET_ORDER.map((id) => {
                 const p = GRAPHICS_PRESETS[id];
                 const isRec = id === recommendedPreset;
@@ -155,19 +175,139 @@ export function SettingsModal({
                   <div><kbd>C</kbd> — Switch Camera (Chase / Cockpit / Orbit)</div>
                   <div><kbd>H</kbd> or <kbd>L</kbd> — Toggle Headlights</div>
                   <div><kbd>Mouse Drag</kbd> / <kbd>Wheel</kbd> — Look &amp; Zoom Camera</div>
-                  <div><kbd>G</kbd> Garage · <kbd>P</kbd> Police Chase · <kbd>R</kbd> Reset · <kbd>1–4</kbd> Weather</div>
+                  <div><kbd>G</kbd> Garage · <kbd>R</kbd> Reset · <kbd>1–4</kbd> Weather</div>
                 </>
               ) : (
                 <>
                   <div><strong>Left Thumb:</strong> Left &amp; Right steering buttons</div>
                   <div><strong>Right Thumb:</strong> GAS, BRK / Reverse, HB, NOS</div>
-                  <div><strong>Top Bar:</strong> Camera, Headlights, Settings, Garage, Races, Chase</div>
+                  <div><strong>Top Bar:</strong> Camera, Headlights, Settings, Garage, Races</div>
                   <div>Supports full multi-touch simultaneous steering + throttle + handbrake.</div>
                 </>
               )}
             </div>
           </div>
         </div>
+
+        {/* Manual Advanced Graphics Controls */}
+        {showAdvanced && (
+          <div className="vc-adv-gfx-grid" id="advanced-graphics-panel">
+            <label className="vc-adv-item">
+              <span>Textures</span>
+              <select
+                value={manualGraphics.textureQuality}
+                onChange={(e) => onManualGraphicsChange({ textureQuality: e.target.value as ManualGraphicsSettings['textureQuality'] })}
+              >
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="ultra">Ultra</option>
+              </select>
+            </label>
+            <label className="vc-adv-item">
+              <span>Shadows</span>
+              <select
+                value={manualGraphics.shadowQuality}
+                onChange={(e) => onManualGraphicsChange({ shadowQuality: e.target.value as ManualGraphicsSettings['shadowQuality'] })}
+              >
+                <option value="off">Off</option>
+                <option value="low">512px</option>
+                <option value="medium">1024px</option>
+                <option value="high">2048px</option>
+                <option value="ultra">4096px</option>
+              </select>
+            </label>
+            <label className="vc-adv-item">
+              <span>Reflections</span>
+              <select
+                value={manualGraphics.reflectionQuality}
+                onChange={(e) => onManualGraphicsChange({ reflectionQuality: e.target.value as ManualGraphicsSettings['reflectionQuality'] })}
+              >
+                <option value="off">Off</option>
+                <option value="env">HDRI Only</option>
+                <option value="planar-low">Planar Low</option>
+                <option value="planar-med">Planar Med</option>
+                <option value="planar-high">Planar High</option>
+              </select>
+            </label>
+            <label className="vc-adv-item">
+              <span>Anti-Aliasing</span>
+              <select
+                value={manualGraphics.antiAliasing}
+                onChange={(e) => onManualGraphicsChange({ antiAliasing: e.target.value as ManualGraphicsSettings['antiAliasing'] })}
+              >
+                <option value="off">Off</option>
+                <option value="fxaa">FXAA</option>
+                <option value="msaa2">MSAA 2×</option>
+                <option value="msaa4">MSAA 4×</option>
+              </select>
+            </label>
+            <label className="vc-adv-item">
+              <span>Rain Quality</span>
+              <select
+                value={manualGraphics.rainQuality}
+                onChange={(e) => onManualGraphicsChange({ rainQuality: e.target.value as ManualGraphicsSettings['rainQuality'] })}
+              >
+                <option value="off">Off</option>
+                <option value="light">Light</option>
+                <option value="heavy">Heavy</option>
+                <option value="storm">Thunderstorm</option>
+              </select>
+            </label>
+            <label className="vc-adv-item">
+              <span>Particles</span>
+              <select
+                value={manualGraphics.particleQuality}
+                onChange={(e) => onManualGraphicsChange({ particleQuality: e.target.value as ManualGraphicsSettings['particleQuality'] })}
+              >
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="ultra">Ultra</option>
+              </select>
+            </label>
+            <label className="vc-adv-item">
+              <span>AO</span>
+              <select
+                value={manualGraphics.ambientOcclusion}
+                onChange={(e) => onManualGraphicsChange({ ambientOcclusion: e.target.value as ManualGraphicsSettings['ambientOcclusion'] })}
+              >
+                <option value="off">Off</option>
+                <option value="contact">Contact AO</option>
+                <option value="ssao">SSAO</option>
+              </select>
+            </label>
+            <label className="vc-adv-item">
+              <span>Draw Dist ({manualGraphics.drawDistance}m)</span>
+              <input
+                type="range"
+                min={700}
+                max={3400}
+                step={100}
+                value={manualGraphics.drawDistance}
+                onChange={(e) => onManualGraphicsChange({ drawDistance: Number(e.target.value) })}
+                className="vc-range"
+              />
+            </label>
+            <label className="vc-adv-item">
+              <span>Res Scale ({Math.round(manualGraphics.resolutionScale * 100)}%)</span>
+              <input
+                type="range"
+                min={50}
+                max={140}
+                step={5}
+                value={Math.round(manualGraphics.resolutionScale * 100)}
+                onChange={(e) => onManualGraphicsChange({ resolutionScale: Number(e.target.value) / 100 })}
+                className="vc-range"
+              />
+            </label>
+            <div className="vc-adv-toggles">
+              <label><input type="checkbox" checked={manualGraphics.bloom} onChange={(e) => onManualGraphicsChange({ bloom: e.target.checked })} /> Bloom</label>
+              <label><input type="checkbox" checked={manualGraphics.volumetricFog} onChange={(e) => onManualGraphicsChange({ volumetricFog: e.target.checked })} /> Fog</label>
+              <label><input type="checkbox" checked={manualGraphics.postProcessing} onChange={(e) => onManualGraphicsChange({ postProcessing: e.target.checked })} /> ACES FX</label>
+            </div>
+          </div>
+        )}
 
         <div className="vc-settings-foot">
           <a

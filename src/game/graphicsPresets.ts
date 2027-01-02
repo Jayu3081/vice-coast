@@ -1,6 +1,6 @@
-import type { DeviceMode, QualityTier } from '../types';
+import type { DeviceMode, ManualGraphicsSettings, QualityTier } from '../types';
 
-export const PRESET_ORDER: QualityTier[] = ['low', 'medium', 'high', 'ultra', 'maximum'];
+export const PRESET_ORDER: QualityTier[] = ['very-low', 'low', 'medium', 'high', 'ultra', 'maximum'];
 
 export interface GraphicsPresetConfig {
   id: QualityTier;
@@ -12,7 +12,7 @@ export interface GraphicsPresetConfig {
   shadowSizePc: number;
   shadowSizeMobile: number;
   shadowQuality: 'off' | 'low' | 'medium' | 'high';
-  shadowRefreshRate: number; // 0 = every frame (1 in Babylon terms? Wait: Babylon RenderTargetTexture uses 1 = every frame, 2 = every 2nd frame)
+  shadowRefreshRate: number;
   anisotropy: number;
   reflectionsEnabled: boolean;
   mirrorSize: number;
@@ -30,6 +30,32 @@ export interface GraphicsPresetConfig {
 }
 
 export const GRAPHICS_PRESETS: Record<QualityTier, GraphicsPresetConfig> = {
+  'very-low': {
+    id: 'very-low',
+    label: 'Very Low',
+    shortHint: 'Ultra Safe',
+    maxDprPc: 0.75,
+    maxDprMobile: 0.7,
+    shadowEnabled: false,
+    shadowSizePc: 512,
+    shadowSizeMobile: 512,
+    shadowQuality: 'off',
+    shadowRefreshRate: 0,
+    anisotropy: 1,
+    reflectionsEnabled: false,
+    mirrorSize: 0,
+    mirrorBlurKernel: 0,
+    mirrorRefreshRate: 0,
+    drawDistance: 720,
+    streamRadiusScale: 0.48,
+    msaaSamples: 1,
+    fxaaEnabled: false,
+    bloomEnabled: false,
+    sharpenEnabled: false,
+    particleScale: 0.2,
+    thermalFpsFloor: 20,
+    targetDescription: 'Low-end Android phones (2–3GB RAM) & oldest integrated GPUs',
+  },
   low: {
     id: 'low',
     label: 'Low',
@@ -264,6 +290,9 @@ export function detectDeviceCapabilities(): DeviceCapabilityReport {
     } else if (isIPhone) {
       recommendedPreset = dpr >= 3 && cores >= 6 ? 'medium' : 'low';
       reason = `iPhone Safari (${recommendedPreset === 'medium' ? 'thermal balanced' : 'battery safe'})`;
+    } else if (memoryGb !== null && memoryGb <= 2) {
+      recommendedPreset = 'very-low';
+      reason = `${memoryGb}GB RAM mobile device — Very Low ultra-safe preset`;
     } else if (memoryGb !== null && memoryGb <= 4) {
       recommendedPreset = 'low';
       reason = `${memoryGb}GB RAM mobile device — Low thermal-safe preset`;
@@ -319,4 +348,105 @@ export function detectDeviceCapabilities(): DeviceCapabilityReport {
     dpr,
     reason,
   };
+}
+
+export function presetToManualSettings(tier: QualityTier): ManualGraphicsSettings {
+  switch (tier) {
+    case 'very-low':
+      return {
+        textureQuality: 'low',
+        shadowQuality: 'off',
+        reflectionQuality: 'off',
+        geometryDetail: 'low',
+        drawDistance: 720,
+        antiAliasing: 'off',
+        ambientOcclusion: 'off',
+        bloom: false,
+        volumetricFog: false,
+        particleQuality: 'low',
+        rainQuality: 'light',
+        resolutionScale: 0.7,
+        postProcessing: false,
+      };
+    case 'low':
+      return {
+        textureQuality: 'low',
+        shadowQuality: 'off',
+        reflectionQuality: 'env',
+        geometryDetail: 'low',
+        drawDistance: 950,
+        antiAliasing: 'fxaa',
+        ambientOcclusion: 'contact',
+        bloom: false,
+        volumetricFog: false,
+        particleQuality: 'low',
+        rainQuality: 'light',
+        resolutionScale: 0.85,
+        postProcessing: true,
+      };
+    case 'medium':
+      return {
+        textureQuality: 'medium',
+        shadowQuality: 'low',
+        reflectionQuality: 'env',
+        geometryDetail: 'medium',
+        drawDistance: 1300,
+        antiAliasing: 'fxaa',
+        ambientOcclusion: 'contact',
+        bloom: true,
+        volumetricFog: true,
+        particleQuality: 'medium',
+        rainQuality: 'heavy',
+        resolutionScale: 1.0,
+        postProcessing: true,
+      };
+    case 'high':
+      return {
+        textureQuality: 'high',
+        shadowQuality: 'medium',
+        reflectionQuality: 'planar-low',
+        geometryDetail: 'high',
+        drawDistance: 1900,
+        antiAliasing: 'msaa2',
+        ambientOcclusion: 'contact',
+        bloom: true,
+        volumetricFog: true,
+        particleQuality: 'high',
+        rainQuality: 'storm',
+        resolutionScale: 1.0,
+        postProcessing: true,
+      };
+    case 'ultra':
+      return {
+        textureQuality: 'ultra',
+        shadowQuality: 'high',
+        reflectionQuality: 'planar-med',
+        geometryDetail: 'high',
+        drawDistance: 2500,
+        antiAliasing: 'msaa4',
+        ambientOcclusion: 'ssao',
+        bloom: true,
+        volumetricFog: true,
+        particleQuality: 'ultra',
+        rainQuality: 'storm',
+        resolutionScale: 1.15,
+        postProcessing: true,
+      };
+    case 'maximum':
+      return {
+        textureQuality: 'ultra',
+        shadowQuality: 'ultra',
+        reflectionQuality: 'planar-high',
+        geometryDetail: 'high',
+        drawDistance: 3400,
+        antiAliasing: 'msaa4',
+        ambientOcclusion: 'ssao',
+        bloom: true,
+        volumetricFog: true,
+        particleQuality: 'ultra',
+        rainQuality: 'storm',
+        resolutionScale: 1.35,
+        postProcessing: true,
+      };
+  }
 }

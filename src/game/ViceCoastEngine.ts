@@ -29,8 +29,7 @@ import {
 } from './carCatalog';
 import { ENV_PRESETS } from './environments';
 import { buildGarageStage, type GarageStageHandle } from './garageStage';
-import { GRAPHICS_PRESETS } from './graphicsPresets';
-import { PoliceSystem } from './policeSystem';
+import { GRAPHICS_PRESETS, presetToManualSettings } from './graphicsPresets';
 import { addReward, createInitialProgression, ensureCustomization, loadProgression, saveProgression } from './progressionStore';
 import { RaceSystem } from './raceSystem';
 import { loadVehicle, type HeroCarRig } from './vehicleLoader';
@@ -44,6 +43,7 @@ import {
   type DistrictId,
   type DrivingInput,
   type EnvironmentId,
+  type ManualGraphicsSettings,
   type PerfStats,
   type ProgressionState,
   type QualityTier,
@@ -74,8 +74,6 @@ declare global {
       buyUpgrade: (key: UpgradeKey) => boolean;
       startRace: (id: RaceId) => void;
       abortRace: () => void;
-      triggerPursuit: (stars: number) => void;
-      clearPursuit: () => void;
       getStats: () => ViceCoastSnapshot;
     };
   }
@@ -97,7 +95,12 @@ export class ViceCoastEngine {
   private garagePreviewRig: HeroCarRig | null = null;
   private audio = new AudioEngine();
   private raceSystem!: RaceSystem;
-  private policeSystem!: PoliceSystem;
+  private manualGraphics: ManualGraphicsSettings = presetToManualSettings('high');
+  private gpsWaypoint: [number, number] | null = null;
+  private garageRevActive = false;
+  private garageRevRpm = 1000;
+  private thunderTimer = 7.5;
+  private lightningFlash = 0;
 
   private chaseCam!: FreeCamera;
   private cockpitCam!: FreeCamera;
@@ -341,7 +344,7 @@ export class ViceCoastEngine {
     );
     this.frozenStaticMeshes = this.world.frozenStaticMeshes;
 
-    // Build luxury showroom stage, race engine & police pursuit engine
+    // Build luxury showroom stage & race engine
     this.garageStage = buildGarageStage(this.scene);
     this.raceSystem = new RaceSystem(this.scene);
     this.raceSystem.onBeep = (f, d) => this.audio.playTone(f, d, 'triangle', 0.08);
@@ -363,28 +366,12 @@ export class ViceCoastEngine {
       this.emitSnapshot(true);
     };
 
-    this.policeSystem = new PoliceSystem(this.scene);
-    this.policeSystem.onEscaped = (_stars, bonus, xp) => {
-      this.progression.pursuitsEscaped += 1;
-      const res = addReward(this.progression, bonus, xp);
-      this.audio.playTone(880, 0.22, 'sine', 0.09);
-      this.showNotice(res.leveledUp ? `ESCAPED! +$${bonus.toLocaleString()} • LV ${res.newLevel}!` : `ESCAPED! +$${bonus.toLocaleString()}`);
-      this.emitSnapshot(true);
-    };
-    this.policeSystem.onBusted = (fine) => {
-      addReward(this.progression, -fine, 0);
-      this.audio.playTone(180, 0.45, 'sawtooth', 0.08);
-      this.showNotice(`BUSTED! -$${fine.toLocaleString()} FINE`);
-      this.teleportToDistrict('beachfront');
-      this.emitSnapshot(true);
-    };
-
     // Load player's selected supercar
     this.updateLoad(66, `Loading ${CAR_MAP[this.progression.selectedCarId].name}...`);
     this.car = await this.spawnPlayerCar(this.progression.selectedCarId);
     this.car.root.position.copyFrom(this.carPos);
     this.car.root.rotation.y = this.carYaw;
-    this.audio.setEngineProfile(CAR_MAP[this.car.carId].soundType);
+    void this.audio.selectCar(this.car.carId, false);
 
     this.totalTrianglesCache = this.scene.meshes.reduce((acc, m) => acc + Math.round(m.getTotalIndices() / 3), 0);
     this.setupWeatherParticles();
@@ -459,6 +446,7 @@ export class ViceCoastEngine {
 
   public applyGraphicsPreset(preset: QualityTier): void {
     this.qualityTier = preset;
+    this.manualGraphics = presetToManualSettings(preset);
     this.adaptiveScale = 1.0;
     this.thermalWindowMs = 0;
     this.thermalFrames = 0;
@@ -527,6 +515,76 @@ export class ViceCoastEngine {
     this.emitSnapshot(true);
   }
 
+  public applyManualGraphics(settings: ManualGraphicsSettings): void {
+    this.manualGraphics = { ...settings };
+    if (!this.engine || !this.scene) return;
+    const isMob = this.deviceMode === 'mobile' || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '');
+    const maxDpr = isMob ? 1.5 : 2.2;
+    const targetDpr = Math.max(0.5, Math.min(maxDpr, (window.devicePixelRatio || 1) * settings.resolutionScale));
+    this.engine.setHardwareScalingLevel(1 / targetDpr);
+
+    const safeFar = Math.max(2400, settings.drawDistance);
+    for (const cam of [this.chaseCam, this.cockpitCam, this.orbitCam, this.qaCam]) {
+      if (cam) cam.maxZ = safeFar;
+    }
+
+    this.scene.imageProcessingConfiguration.toneMappingEnabled = settings.postProcessing;
+    if (this.pipeline) {
+      this.pipeline.imageProcessingEnabled = settings.postProcessing;
+      this.pipeline.fxaaEnabled = settings.antiAliasing !== 'off';
+      this.pipeline.samples = isMob ? 1 : settings.antiAliasing === 'msaa4' ? 4 : settings.antiAliasing === 'msaa2' ? 2 : 1;
+      this.pipeline.bloomEnabled = !isMob && settings.bloom;
+    }
+
+    if (this.inGarage || !settings.volumetricFog) {
+      this.scene.fogMode = Scene.FOGMODE_NONE;
+    } else {
+      this.scene.fogMode = Scene.FOGMODE_EXP2;
+      this.scene.fogDensity = ENV_PRESETS[this.currentEnv].fogDensity * 0.42;
+    }
+
+    if (this.car?.aoPlane) {
+      this.car.aoPlane.isVisible = settings.ambientOcclusion !== 'off' && this.currentCam !== 'cockpit';
+    }
+
+    const pMap = { low: 0.3, medium: 0.65, high: 1.0, ultra: 1.45 } as const;
+    this.particleScale = pMap[settings.particleQuality];
+
+    const shMap = { off: 0, low: 512, medium: 1024, high: 2048, ultra: 4096 } as const;
+    const desiredSh = isMob ? Math.min(512, shMap[settings.shadowQuality]) : shMap[settings.shadowQuality];
+    this.sunLight.shadowEnabled = desiredSh > 0;
+    if (this.shadowGen) {
+      const sm = this.shadowGen.getShadowMap();
+      if (desiredSh > 0 && sm && sm.getSize().width !== desiredSh) {
+        try { sm.resize(desiredSh); } catch { /* fallback */ }
+      }
+      this.shadowSizeActive = desiredSh;
+    }
+
+    const anisoMap = { low: 1, medium: 4, high: 8, ultra: 16 } as const;
+    const refMap = { off: 0, env: 0, 'planar-low': 256, 'planar-med': 512, 'planar-high': 1024 } as const;
+    const mirrorSz = isMob ? 0 : refMap[settings.reflectionQuality];
+    this.world?.applyGraphicsConfig({
+      anisotropy: anisoMap[settings.textureQuality],
+      reflectionsEnabled: mirrorSz > 0,
+      mirrorSize: mirrorSz,
+      mirrorBlurKernel: mirrorSz >= 512 ? 6 : 10,
+      mirrorRefreshRate: mirrorSz >= 512 ? 1 : 2,
+      streamRadiusScale: Math.max(0.48, Math.min(1.8, settings.drawDistance / 1800)),
+    });
+    this.emitSnapshot(true);
+  }
+
+  public setGpsWaypoint(wp: [number, number] | null): void {
+    this.gpsWaypoint = wp;
+    this.emitSnapshot(true);
+  }
+
+  public setGarageRev(active: boolean): void {
+    this.garageRevActive = active;
+    if (active) this.audio.start();
+  }
+
   public setDeviceAndQuality(device: DeviceMode, quality: QualityTier): void {
     this.deviceMode = device;
     this.applyGraphicsPreset(quality);
@@ -552,7 +610,6 @@ export class ViceCoastEngine {
 
     this.scene.fogMode = Scene.FOGMODE_NONE;
     this.car.root.setEnabled(false);
-    await this.loadGaragePreview(this.garagePreviewCarId);
 
     this.orbitCam.target.copyFrom(this.garageStage.origin).addInPlace(new Vector3(0, 0.72, 0));
     this.orbitCam.alpha = -Math.PI * 0.74;
@@ -561,11 +618,15 @@ export class ViceCoastEngine {
     this.orbitCam.attachControl(this.canvas, true);
     this.scene.activeCamera = this.orbitCam;
     this.emitSnapshot(true);
+
+    await this.loadGaragePreview(this.garagePreviewCarId);
+    this.emitSnapshot(true);
   }
 
   public async closeGarage(): Promise<void> {
     if (!this.inGarage) return;
     this.inGarage = false;
+    this.garageRevActive = false;
     this.garageStage.setActive(false);
 
     if (this.garagePreviewRig) {
@@ -579,7 +640,7 @@ export class ViceCoastEngine {
       const old = this.car;
       this.car = await this.spawnPlayerCar(this.progression.selectedCarId);
       old.dispose();
-      this.audio.setEngineProfile(CAR_MAP[this.car.carId].soundType);
+      void this.audio.selectCar(this.car.carId, true);
       this.switchingCar = false;
     } else {
       const custom = ensureCustomization(this.progression, this.car.carId);
@@ -597,13 +658,20 @@ export class ViceCoastEngine {
 
   private async loadGaragePreview(carId: CarId): Promise<void> {
     this.switchingCar = true;
+    void this.audio.selectCar(carId, true);
     if (this.garagePreviewRig) {
       this.garagePreviewRig.dispose();
       this.garagePreviewRig = null;
     }
     const custom = ensureCustomization(this.progression, carId);
     const paint = CAR_PAINT_PRESETS.find((p) => p.id === custom.paintId) || CAR_PAINT_PRESETS[0];
-    this.garagePreviewRig = await loadVehicle(this.scene, this.shadowGen, carId, paint, custom);
+    const rig = await loadVehicle(this.scene, this.shadowGen, carId, paint, custom);
+    if (this.garagePreviewCarId !== carId || !this.inGarage) {
+      rig.dispose();
+      this.switchingCar = false;
+      return;
+    }
+    this.garagePreviewRig = rig;
     this.garagePreviewRig.root.position.copyFrom(this.garageStage.origin);
     this.garagePreviewRig.root.rotation.y = Math.PI * 0.2;
     this.garagePreviewRig.setEnvironmentBoost(1.65);
@@ -612,12 +680,13 @@ export class ViceCoastEngine {
   }
 
   public async previewGarageCar(carId: CarId): Promise<void> {
-    if (!this.inGarage || this.switchingCar) return;
+    if (!this.inGarage) return;
     this.garagePreviewCarId = carId;
     if (this.progression.ownedCars.includes(carId)) {
       this.progression.selectedCarId = carId;
       saveProgression(this.progression);
     }
+    this.emitSnapshot(true);
     await this.loadGaragePreview(carId);
     this.emitSnapshot(true);
   }
@@ -711,10 +780,9 @@ export class ViceCoastEngine {
     return true;
   }
 
-  // ---------------- RACING & POLICE ----------------
+  // ---------------- RACING ----------------
   public startRace(id: RaceId): void {
     if (this.inGarage) void this.closeGarage();
-    this.policeSystem.clear();
     const startPose = this.raceSystem.start(id);
     this.carPos.set(startPose.spawnX, startPose.spawnY, startPose.spawnZ);
     this.carYaw = startPose.spawnYaw;
@@ -736,18 +804,6 @@ export class ViceCoastEngine {
 
   public abortRace(): void {
     this.raceSystem.abort();
-    this.emitSnapshot(true);
-  }
-
-  public triggerPursuit(stars = 2): void {
-    this.policeSystem.triggerWanted(stars, this.carPos.x, this.carPos.z, this.carYaw);
-    this.showNotice(`VCPD PURSUIT — ${stars}★ WANTED!`);
-    this.audio.playTone(580, 0.18, 'sawtooth', 0.07);
-    this.emitSnapshot(true);
-  }
-
-  public clearPursuit(): void {
-    this.policeSystem.clear();
     this.emitSnapshot(true);
   }
 
@@ -851,7 +907,6 @@ export class ViceCoastEngine {
   public async resetProgression(): Promise<void> {
     if (this.inGarage) await this.closeGarage();
     this.raceSystem.abort();
-    this.policeSystem.clear();
     this.progression = createInitialProgression();
     saveProgression(this.progression);
 
@@ -860,7 +915,7 @@ export class ViceCoastEngine {
       const old = this.car;
       this.car = await this.spawnPlayerCar(this.progression.selectedCarId);
       old.dispose();
-      this.audio.setEngineProfile(CAR_MAP[this.car.carId].soundType);
+      void this.audio.selectCar(this.car.carId, true);
       this.switchingCar = false;
     } else {
       const custom = ensureCustomization(this.progression, this.car.carId);
@@ -1035,7 +1090,20 @@ export class ViceCoastEngine {
       if (this.garagePreviewRig) {
         this.garagePreviewRig.root.rotation.y += dt * 0.24;
       }
-      this.audio.update(1100, 0, false, 0, 0, this.totalTime);
+      const gSpec = CAR_MAP[this.garagePreviewCarId];
+      const targetRev = this.garageRevActive ? gSpec.redlineRpm * 0.96 : 1020;
+      const revRate = this.garageRevActive ? 7.2 : 4.2;
+      this.garageRevRpm += (targetRev - this.garageRevRpm) * Math.min(1, dt * revRate);
+      this.audio.update({
+        rpm: this.garageRevRpm,
+        throttle: this.garageRevActive ? 1.0 : 0.0,
+        speedKmh: 0,
+        rainIntensity: 0,
+        driftSlip: 0,
+        braking: false,
+        interior: false,
+        garageRevActive: this.garageRevActive,
+      });
       const now = performance.now();
       if (now - this.lastUiEmit > 120) {
         this.lastUiEmit = now;
@@ -1144,9 +1212,7 @@ export class ViceCoastEngine {
     if (res.hit) {
       this.velX *= 0.58;
       this.velZ *= 0.58;
-      if (totalSpeed > 22) {
-        this.policeSystem.addHeat(10, this.carPos.x, this.carPos.z, this.carYaw);
-      }
+
     }
 
     // Dynamic Suspension Spring-Damper over elevation & bridge crests!
@@ -1179,17 +1245,43 @@ export class ViceCoastEngine {
     this.car.root.rotation.y = this.carYaw;
     this.car.bodyPivot.rotation.set(this.pitch, 0, this.roll);
 
-    // Wheel spin & steering
+    // Wheel spin & TRUE Ackermann steering geometry (kingpin steerPivot -> axle spinPivot)
     this.wheelSpin += (this.speed / 0.34) * dt;
-    for (const wf of this.car.wheelsFront) {
-      wf.rotation.y = this.steerAngle * 1.15;
-      wf.rotation.x = this.wheelSpin;
+    const baseSteer = this.steerAngle * 1.18;
+    const absSteer = Math.abs(baseSteer);
+    const L = this.car.wheelbaseM || 2.65;
+    const W = this.car.trackWidthM || 1.68;
+    let leftSteer = baseSteer;
+    let rightSteer = baseSteer;
+    if (absSteer > 0.008) {
+      const turnRadius = L / Math.tan(absSteer);
+      const innerA = Math.atan(L / Math.max(0.8, turnRadius - W * 0.5));
+      const outerA = Math.atan(L / (turnRadius + W * 0.5));
+      if (baseSteer > 0) {
+        leftSteer = outerA;
+        rightSteer = innerA;
+      } else {
+        leftSteer = -innerA;
+        rightSteer = -outerA;
+      }
     }
-    for (const wr of this.car.wheelsRear) {
-      wr.rotation.x = this.wheelSpin;
+    if (this.car.wheelSteerFront.length >= 2) {
+      this.car.wheelSteerFront[0].rotation.y = leftSteer;
+      this.car.wheelSteerFront[1].rotation.y = rightSteer;
+    } else if (this.car.wheelSteerFront.length === 1) {
+      this.car.wheelSteerFront[0].rotation.y = baseSteer;
+    }
+    for (const spf of this.car.wheelSpinFront) {
+      spf.rotation.x = this.wheelSpin;
+    }
+    for (const spr of this.car.wheelSpinRear) {
+      spr.rotation.x = this.wheelSpin;
     }
     if (this.car.steeringWheel) {
-      this.car.steeringWheel.rotation.z = -this.steerAngle * 2.2;
+      const swRot = -this.steerAngle * 2.4;
+      if (this.car.steeringWheelAxis === 'y') this.car.steeringWheel.rotation.y = swRot;
+      else if (this.car.steeringWheelAxis === 'x') this.car.steeringWheel.rotation.x = swRot;
+      else this.car.steeringWheel.rotation.z = swRot;
     }
 
     // Per-car Gearbox & Shift Dip
@@ -1205,7 +1297,7 @@ export class ViceCoastEngine {
     }
     if (g !== this.gear && g > 0 && this.gear > 0) {
       this.shiftDip = 0.35;
-      this.audio.playTone(120, 0.08, 'sawtooth', 0.04);
+      this.audio.playGearShift();
     }
     this.gear = g;
     this.shiftDip = Math.max(0, this.shiftDip - dt * 2.2);
@@ -1217,18 +1309,8 @@ export class ViceCoastEngine {
     const braking = inp.brake > 0.08 && this.speed > 0.5;
     this.car.setLights(this.headlightsOn, braking, usingNitro ? 1 : 0);
 
-    // Update Racing & Police AI Systems
+    // Update Racing System
     this.raceSystem.update(dt, this.carPos.x, this.carPos.z, speedKmh, this.driftAngleDeg, this.totalTime);
-    const copHit = this.policeSystem.update(dt, this.carPos.x, this.carPos.z, this.carYaw, speedKmh, this.totalTime, this.inGarage);
-    if (copHit.hitPlayer) {
-      this.velX *= 0.72;
-      this.velZ *= 0.72;
-    }
-    if (copHit.hitRoadblock) {
-      this.velX *= 0.45;
-      this.velZ *= 0.45;
-      this.showNotice('SMASHED THROUGH ROADBLOCK!', 1.8);
-    }
 
     // Rain, wet spray & drift tire smoke particles
     if (this.rainSystem && this.rainEnabled) {
@@ -1282,9 +1364,46 @@ export class ViceCoastEngine {
       this.car.updateDashboard(speedKmh, this.gear, this.rpm, usingNitro, this.absActive);
     }
 
-    const sirenProx = copHit.closestDist < 140 ? 1 - copHit.closestDist / 140 : 0;
+    // Thunderstorm lightning flashes & rolling thunder audio when rainQuality === 'storm'
+    const rQual = this.manualGraphics.rainQuality;
+    const rainActive = this.rainEnabled && rQual !== 'off';
+    const rainIntensity = rainActive ? (rQual === 'storm' ? 1.0 : rQual === 'heavy' ? 0.72 : 0.42) : 0;
+    if (rainActive && rQual === 'storm' && !this.inGarage) {
+      this.thunderTimer -= dt;
+      if (this.thunderTimer <= 0) {
+        this.thunderTimer = 8.5 + Math.random() * 11.0;
+        this.lightningFlash = 1.0;
+        this.audio.playThunder();
+      }
+      if (this.lightningFlash > 0) {
+        this.lightningFlash = Math.max(0, this.lightningFlash - dt * 3.8);
+        this.hemiLight.intensity = ENV_PRESETS[this.currentEnv].hemiIntensity + this.lightningFlash * 2.2;
+      }
+    }
+    if (this.rainSystem) {
+      this.rainSystem.emitRate = rainActive ? 1200 * rainIntensity * this.particleScale : 0;
+    }
+
+    // Closest passing rival Doppler data
+    const raceStat = this.raceSystem.getStatus(this.carPos.x, this.carPos.z);
+    let rivalDoppler = 0;
+    for (const rv of raceStat.rivals) {
+      const d = Math.hypot(rv.x - this.carPos.x, rv.z - this.carPos.z);
+      if (d < 45) rivalDoppler = Math.max(rivalDoppler, 1 - d / 45);
+    }
+
     const driftSlip = this.drifting ? Math.min(1, (this.driftAngleDeg - 8) / 28) : 0;
-    this.audio.update(this.rpm, inp.throttle, this.rainEnabled, driftSlip, sirenProx, this.totalTime);
+    this.audio.update({
+      rpm: this.rpm,
+      throttle: inp.throttle,
+      speedKmh,
+      rainIntensity,
+      driftSlip,
+      braking,
+      interior: this.currentCam === 'cockpit',
+      rivalDoppler,
+      rivalApproachSpeed: this.speed * 0.4,
+    });
 
     // Gently auto-recenter mouse look while driving forward
     if (!this.mouseDragging && totalSpeed > 3) {
@@ -1365,8 +1484,6 @@ export class ViceCoastEngine {
       } else if (e.code === 'KeyG') {
         if (this.inGarage) void this.closeGarage();
         else void this.openGarage();
-      } else if (e.code === 'KeyP' && !this.inGarage) {
-        this.triggerPursuit(Math.min(5, this.policeSystem.getStatus(this.totalTime).wantedStars + 1));
       } else if (e.code === 'Digit1') {
         void this.setEnvironment('day');
       } else if (e.code === 'Digit2') {
@@ -1487,8 +1604,6 @@ export class ViceCoastEngine {
       buyUpgrade: (key) => this.buyUpgrade(key),
       startRace: (id) => this.startRace(id),
       abortRace: () => this.abortRace(),
-      triggerPursuit: (stars) => this.triggerPursuit(stars),
-      clearPursuit: () => this.clearPursuit(),
       getStats: () => this.buildSnapshot(true),
     };
   }
@@ -1576,10 +1691,8 @@ export class ViceCoastEngine {
         checkpointIndex: 0, totalCheckpoints: 0, nextWaypoint: null, position: 1, totalRacers: 1,
         driftScore: 0, driftCombo: 1, finished: false, resultMedal: null, resultCash: 0, resultXp: 0, rivals: [],
       },
-      police: this.policeSystem ? this.policeSystem.getStatus(this.totalTime) : {
-        wantedStars: 0, heat: 0, evading: false, escapeProgress: 0, bustProgress: 0,
-        unitsActive: 0, roadblocksActive: 0, outcomeToast: null, units: [], roadblocks: [],
-      },
+      gpsWaypoint: this.gpsWaypoint,
+      activeAudioLabel: this.audio.getActiveAudioLabel(),
       eventNotice: this.eventNotice,
     };
   }

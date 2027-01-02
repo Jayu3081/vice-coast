@@ -1,0 +1,35 @@
+name: Build Offline Android APK & Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - name: Build web assets
+        run: npm ci && npm run build
+      - name: Package Windows offline executable (Electron)
+        run: |
+          npm install --no-save electron electron-builder
+          npx electron-builder --win portable nsis --config.appId=com.jayugaming.vicecoast --config.productName="VICE COAST" --config.directories.output=release-win --config.files="dist/**/*" --config.files="electron/**/*" --config.extraMetadata.main="electron/main.cjs" --config.win.icon="electron/icon.png"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ViceCoast-Windows-Offline-EXE
+          path: release-win/*.exe
+      - name: Attach Windows EXE to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.ref_name }}" release-win/*.exe --clobber

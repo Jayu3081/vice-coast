@@ -20,7 +20,6 @@ export function createInitialProgression(): ProgressionState {
     bestTimes: {},
     bestDrift: {},
     racesWon: 0,
-    pursuitsEscaped: 0,
   };
 }
 

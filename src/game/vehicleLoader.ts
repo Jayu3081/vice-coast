@@ -7,7 +7,6 @@ import {
   MeshBuilder,
   Node,
   PBRMaterial,
-  PointLight,
   Scene,
   SceneLoader,
   ShadowGenerator,
@@ -41,8 +40,14 @@ export interface HeroCarRig {
   root: TransformNode;
   bodyPivot: TransformNode;
   steeringWheel: TransformNode | null;
+  steeringWheelAxis: 'z' | 'y' | 'x';
   wheelsFront: TransformNode[];
   wheelsRear: TransformNode[];
+  wheelSteerFront: TransformNode[];
+  wheelSpinFront: TransformNode[];
+  wheelSpinRear: TransformNode[];
+  wheelbaseM: number;
+  trackWidthM: number;
   bodyMaterials: PBRMaterial[];
   rimMaterials: PBRMaterial[];
   caliperMaterials: PBRMaterial[];
@@ -70,10 +75,6 @@ export interface AiVehicleRig {
   root: TransformNode;
   wheels: TransformNode[];
   taillightMat: PBRMaterial;
-  lightRedMat?: PBRMaterial;
-  lightBlueMat?: PBRMaterial;
-  sirenLight?: PointLight;
-  setFlash: (t: number) => void;
   dispose: () => void;
 }
 
@@ -358,6 +359,54 @@ export async function loadVehicle(
     wheelsFront = [findNode(['wheel-fl-lr']), findNode(['wheel-fr-lr'])].filter((x): x is TransformNode => Boolean(x));
     wheelsRear = [findNode(['wheel-rl-lr']), findNode(['wheel-rr-lr'])].filter((x): x is TransformNode => Boolean(x));
   }
+
+  // Remove baked rotationQuaternion on steering wheel so local spin works smoothly
+  if (steeringWheel && steeringWheel.rotationQuaternion) {
+    const euler = steeringWheel.rotationQuaternion.toEulerAngles();
+    steeringWheel.rotationQuaternion = null;
+    steeringWheel.rotation.copyFrom(euler);
+  }
+  const steeringWheelAxis: 'z' | 'y' | 'x' = carId === 'ferrari458' ? 'y' : 'z';
+
+  // Helper: wrap a wheel node (and any children) in exact wheel-center steerPivot -> spinPivot under bodyPivot
+  // Fixes BOTH quaternion-locked glTF wheels (Ferrari) AND origin-at-0,0,0 wheels (Centenario/Porsche/R34/S15/McLaren)!
+  const wrapWheel = (node: TransformNode, label: string): { steer: TransformNode; spin: TransformNode; localPos: Vector3 } => {
+    const childMeshes = [
+      ...(node instanceof Mesh && node.getTotalVertices() > 0 ? [node] : []),
+      ...node.getChildMeshes(false).filter((m): m is Mesh => m instanceof Mesh && m.getTotalVertices() > 0),
+    ];
+    bodyPivot.computeWorldMatrix(true);
+    const center = childMeshes.length > 0 ? measureBounds(childMeshes).center : node.getAbsolutePosition().clone();
+    const invParent = bodyPivot.getWorldMatrix().clone().invert();
+    const localCenter = Vector3.TransformCoordinates(center, invParent);
+
+    const steer = new TransformNode(`steer_${carId}_${label}`, scene);
+    steer.parent = bodyPivot;
+    steer.position.copyFrom(localCenter);
+
+    const spin = new TransformNode(`spin_${carId}_${label}`, scene);
+    spin.parent = steer;
+    spin.position.set(0, 0, 0);
+
+    node.setParent(spin);
+    return { steer, spin, localPos: localCenter };
+  };
+
+  // Sort front & rear wheels left-to-right (x < 0 left, x > 0 right)
+  const frontWrapped = wheelsFront.map((w, i) => wrapWheel(w, `f${i}`)).sort((a, b) => a.localPos.x - b.localPos.x);
+  const rearWrapped = wheelsRear.map((w, i) => wrapWheel(w, `r${i}`)).sort((a, b) => a.localPos.x - b.localPos.x);
+  const wheelSteerFront = frontWrapped.map((w) => w.steer);
+  const wheelSpinFront = frontWrapped.map((w) => w.spin);
+  const wheelSpinRear = rearWrapped.map((w) => w.spin);
+
+  const wheelbaseM =
+    frontWrapped.length > 0 && rearWrapped.length > 0
+      ? Math.max(2.1, Math.abs(frontWrapped[0].localPos.z - rearWrapped[0].localPos.z))
+      : 2.65;
+  const trackWidthM =
+    frontWrapped.length >= 2
+      ? Math.max(1.3, Math.abs(frontWrapped[1].localPos.x - frontWrapped[0].localPos.x))
+      : 1.68;
 
   // Build upgraded automotive PBR materials
   const bodyMaterial = new PBRMaterial(`paint_${carId}`, scene);
@@ -673,8 +722,14 @@ export async function loadVehicle(
     root,
     bodyPivot,
     steeringWheel,
+    steeringWheelAxis,
     wheelsFront,
     wheelsRear,
+    wheelSteerFront,
+    wheelSpinFront,
+    wheelSpinRear,
+    wheelbaseM,
+    trackWidthM,
     bodyMaterials,
     rimMaterials,
     caliperMaterials,
@@ -717,12 +772,12 @@ export async function loadVehicle(
   };
 }
 
-/** Loads a real high-detail CC BY 4.0 GLB vehicle for AI street race rivals or VCPD Police Interceptors */
+/** Loads a real high-detail CC BY 4.0 GLB vehicle for AI street race rivals */
 export async function loadAiVehicle(
   scene: Scene,
   carId: CarId,
   paintHex: string,
-  isPolice: boolean,
+  _unusedLegacyFlag: boolean,
   label: string
 ): Promise<AiVehicleRig> {
   const spec = CAR_MAP[carId];
@@ -745,9 +800,9 @@ export async function loadAiVehicle(
   orient.position.set(-b2.center.x, -b2.min.y, -b2.center.z);
 
   const paintMat = new PBRMaterial(`ai_paint_${label}`, scene);
-  paintMat.albedoColor = Color3.FromHexString(isPolice ? '#0e131b' : paintHex);
-  paintMat.metallic = isPolice ? 0.45 : 0.72;
-  paintMat.roughness = isPolice ? 0.24 : 0.22;
+  paintMat.albedoColor = Color3.FromHexString(paintHex);
+  paintMat.metallic = 0.72;
+  paintMat.roughness = 0.22;
   paintMat.clearCoat.isEnabled = true;
   paintMat.clearCoat.intensity = 0.9;
   paintMat.backFaceCulling = false;
@@ -767,72 +822,11 @@ export async function loadAiVehicle(
     }
   }
 
-  let lightRedMat: PBRMaterial | undefined;
-  let lightBlueMat: PBRMaterial | undefined;
-  let sirenLight: PointLight | undefined;
-
-  if (isPolice) {
-    // Sleek VCPD Roof White Stripe + Dual Flashing Red/Blue LED Lightbar + Dynamic PointLight
-    const hoodWhite = MeshBuilder.CreateBox(`cop_stripe_${label}`, { width: 1.48, height: 0.08, depth: 0.95 }, scene);
-    hoodWhite.position.set(0, Math.min(1.36, b2.size.y * 0.98), -0.05);
-    hoodWhite.parent = root;
-    const whiteM = new PBRMaterial(`cop_white_${label}`, scene);
-    whiteM.albedoColor = new Color3(0.94, 0.96, 0.98);
-    whiteM.roughness = 0.25;
-    hoodWhite.material = whiteM;
-
-    const barBase = MeshBuilder.CreateBox(`cop_bar_${label}`, { width: 1.06, height: 0.09, depth: 0.22 }, scene);
-    barBase.position.set(0, Math.min(1.48, b2.size.y * 1.03), -0.08);
-    barBase.parent = root;
-    const barM = new PBRMaterial(`cop_bar_m_${label}`, scene);
-    barM.albedoColor = new Color3(0.08, 0.09, 0.11);
-    barBase.material = barM;
-
-    lightRedMat = new PBRMaterial(`cop_red_${label}`, scene);
-    lightRedMat.albedoColor = new Color3(1, 0.08, 0.08);
-    lightRedMat.emissiveColor = new Color3(1, 0.06, 0.06);
-    lightRedMat.emissiveIntensity = 4.5;
-    lightRedMat.unlit = true;
-
-    lightBlueMat = new PBRMaterial(`cop_blue_${label}`, scene);
-    lightBlueMat.albedoColor = new Color3(0.06, 0.45, 1.0);
-    lightBlueMat.emissiveColor = new Color3(0.06, 0.45, 1.0);
-    lightBlueMat.emissiveIntensity = 0.3;
-    lightBlueMat.unlit = true;
-
-    const rPod = MeshBuilder.CreateBox(`cop_r_${label}`, { width: 0.44, height: 0.13, depth: 0.20 }, scene);
-    rPod.position.set(-0.27, Math.min(1.54, b2.size.y * 1.06), -0.08);
-    rPod.parent = root;
-    rPod.material = lightRedMat;
-
-    const bPod = MeshBuilder.CreateBox(`cop_b_${label}`, { width: 0.44, height: 0.13, depth: 0.20 }, scene);
-    bPod.position.set(0.27, Math.min(1.54, b2.size.y * 1.06), -0.08);
-    bPod.parent = root;
-    bPod.material = lightBlueMat;
-
-    sirenLight = new PointLight(`cop_pl_${label}`, new Vector3(0, 1.9, -0.08), scene);
-    sirenLight.parent = root;
-    sirenLight.range = 24;
-    sirenLight.intensity = 18;
-    sirenLight.diffuse = new Color3(1, 0.1, 0.1);
-  }
-
   return {
     root,
     wheels: [],
     taillightMat,
-    lightRedMat,
-    lightBlueMat,
-    sirenLight,
-    setFlash: (t: number) => {
-      if (!lightRedMat || !lightBlueMat || !sirenLight) return;
-      const onRed = Math.floor(t * 7.5) % 2 === 0;
-      lightRedMat.emissiveIntensity = onRed ? 5.2 : 0.25;
-      lightBlueMat.emissiveIntensity = onRed ? 0.25 : 5.2;
-      sirenLight.diffuse = onRed ? new Color3(1.0, 0.08, 0.08) : new Color3(0.08, 0.48, 1.0);
-    },
     dispose: () => {
-      sirenLight?.dispose();
       root.dispose(false, true);
     },
   };
