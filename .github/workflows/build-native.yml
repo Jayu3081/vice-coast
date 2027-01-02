@@ -132,7 +132,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           ls -lh dist-release/*/*
-          gh release create "$TAG" dist-release/*/* \
+          gh release create "$TAG" dist-release/*/* -R "$GITHUB_REPOSITORY" \
             --title "VICE COAST: Billionaire Underground $TAG" \
             --notes "Three complete versions: Online HTTPS Web App (https://jayu3081.github.io/vice-coast/), Offline Signed Android APK (bundled assets + 69 CC BY 3.0 engine loops), and Offline Windows x64 Portable & Installer EXEs." \
-            || gh release upload "$TAG" dist-release/*/* --clobber
+            || gh release upload "$TAG" dist-release/*/* -R "$GITHUB_REPOSITORY" --clobber

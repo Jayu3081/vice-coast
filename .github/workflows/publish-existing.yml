@@ -1,0 +1,35 @@
+name: Publish Artifacts to GitHub Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Build workflow run ID containing APK & EXE artifacts'
+        required: true
+      tag:
+        description: 'Release tag (e.g. v2.0.1)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: dist-release
+      - name: Create GitHub Release and upload APK + Windows EXEs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          ls -lh dist-release/*/*
+          gh release create "$TAG" dist-release/*/* -R "$REPO" \
+            --title "VICE COAST: Billionaire Underground $TAG" \
+            --notes "Complete multi-platform release: Online HTTPS Browser Game (https://jayu3081.github.io/vice-coast/), Offline Signed Android APK (68 MB), and Offline Windows x64 Portable (164 MB) & Setup Installer (177 MB) EXEs." \
+            || gh release upload "$TAG" dist-release/*/* -R "$REPO" --clobber
