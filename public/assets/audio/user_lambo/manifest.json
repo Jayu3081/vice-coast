@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "user-lambo-urus-supplied",
+  "sourceFile": "mizanstock-lamborghini-urus-racing-sound-effect-163336.mp3 (from user lambo.zip)",
+  "loops": [
+    {
+      "file": "urus_active.wav",
+      "rpm": 5200,
+      "layer": "on",
+      "gain": 1.0
+    },
+    {
+      "file": "urus_coast.wav",
+      "rpm": 2800,
+      "layer": "off",
+      "gain": 0.9
+    }
+  ]
+}

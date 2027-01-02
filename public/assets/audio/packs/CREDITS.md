@@ -30,3 +30,12 @@ Creative Commons Attribution 3.0 licence (https://creativecommons.org/licenses/b
 - "Porsche 911 Turbo (991) - engine and exhaust sound (YouTube 4lUxNn0D9Nw)" by FiExhaust, CC BY 3.0, https://commons.wikimedia.org/wiki/File:Porsche_911_Turbo_(991)_-_engine_and_exhaust_sound_(YouTube_4lUxNn0D9Nw).opus (changes: excerpts pitch-flattened to constant rpm, looped, level-matched)
 - "Porsche 911 Turbo (992) with Kline exhaust - engine and exhaust sound (YouTube 8tknvHMRiLQ)" by Kline Innovation, CC BY 3.0, https://commons.wikimedia.org/wiki/File:Porsche_911_Turbo_(992)_with_Kline_exhaust_-_engine_and_exhaust_sound_(YouTube_8tknvHMRiLQ).opus (changes: excerpts pitch-flattened to constant rpm, looped, level-matched)
 - "Porsche 911 Turbo S (991) with Armytrix exhaust - engine and exhaust sound (YouTube dSxwdW02c2M)" by ARMYTRIX OFFICIAL SECOND CHANNEL, CC BY 3.0, https://commons.wikimedia.org/wiki/File:Porsche_911_Turbo_S_(991)_with_Armytrix_exhaust_-_engine_and_exhaust_sound_(YouTube_dSxwdW02c2M).opus (changes: excerpts pitch-flattened to constant rpm, looped, level-matched)
+
+## chiron (Bugatti 8.0L Quad-Turbo W16)
+- "Bugatti Chiron - engine and exhaust sound (YouTube BtBU0O3j ZE)" CC BY 3.0, https://commons.wikimedia.org/wiki/File:Bugatti_Chiron_-_engine_and_exhaust_sound_(YouTube_BtBU0O3j_ZE).opus (changes: trimmed excerpts crossfade-looped, DC-removed, RMS-normalized to 48kHz mono WAV + startup/rev clip `chiron_rev.wav`)
+
+## huayra (Pagani 6.0L Twin-Turbo V12)
+- "Pagani Huayra - engine and exhaust sound (YouTube FbglaI pVV8)" CC BY 3.0, https://commons.wikimedia.org/wiki/File:Pagani_Huayra_-_engine_and_exhaust_sound_(YouTube_FbglaI_pVV8).opus (changes: trimmed excerpts crossfade-looped, DC-removed, RMS-normalized to 48kHz mono WAV + startup/rev clip `huayra_rev.wav`)
+
+## svj_novitec_rev.wav (Lamborghini Aventador SVJ Novitec V12 startup/rev)
+- "Lamborghini Aventador SVJ with Novitec exhaust - engine and exhaust sound (YouTube 0YAR7J8 mnQ)" CC BY 3.0, https://commons.wikimedia.org/wiki/File:Lamborghini_Aventador_SVJ_with_Novitec_exhaust_-_engine_and_exhaust_sound_(YouTube_0YAR7J8_mnQ).opus (changes: 2.8s excerpt DC-removed, RMS-normalized to 48kHz mono WAV)

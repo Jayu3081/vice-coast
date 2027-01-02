@@ -57,6 +57,7 @@ export interface HeroCarRig {
   headlightSpots: SpotLight[];
   shadowCasters: Mesh[];
   cockpitAnchor: TransformNode;
+  cockpitLocalOffset: Vector3;
   dashboardTex: DynamicTexture;
   aoPlane: Mesh;
   updateDashboard: (speedKmh: number, gear: number, rpm: number, nitro: boolean, absActive?: boolean) => void;
@@ -619,9 +620,10 @@ export async function loadVehicle(
   hlRight.intensity = 0;
 
   // Cockpit anchor + live digital cluster
+  const cockpitLocalOffset = new Vector3(carId === 'mclarenP1' ? 0 : -0.35, Math.min(1.08, finalBounds.max.y * 0.76), 0.05);
   const cockpitAnchor = new TransformNode(`cockpit_${carId}`, scene);
   cockpitAnchor.parent = bodyPivot;
-  cockpitAnchor.position.set(carId === 'mclarenP1' ? 0 : -0.35, Math.min(1.08, finalBounds.max.y * 0.76), 0.05);
+  cockpitAnchor.position.copyFrom(cockpitLocalOffset);
 
   const dashboardTex = new DynamicTexture(`dash_${carId}`, { width: 512, height: 192 }, scene, false);
   dashboardTex.hasAlpha = true;
@@ -745,6 +747,7 @@ export async function loadVehicle(
     headlightSpots: [hlLeft, hlRight],
     shadowCasters,
     cockpitAnchor,
+    cockpitLocalOffset,
     dashboardTex,
     aoPlane,
     updateDashboard,
@@ -761,8 +764,8 @@ export async function loadVehicle(
       const flick = dmg?.flicker ? 0.25 : 1.0;
       const anyHl = hlLeftOk || hlRightOk;
       headlightMat.emissiveIntensity = headlightsOn && anyHl ? 3.2 * (hlLeftOk && hlRightOk ? 1 : 0.55) * flick : anyHl ? 0.45 : 0.02;
-      hlLeft.intensity = headlightsOn && hlLeftOk ? (26 + boost * 10) * flick : 0;
-      hlRight.intensity = headlightsOn && hlRightOk ? (26 + boost * 10) * flick : 0;
+      hlLeft.intensity = headlightsOn && hlLeftOk ? (11 + boost * 4) * flick : 0;
+      hlRight.intensity = headlightsOn && hlRightOk ? (11 + boost * 4) * flick : 0;
       taillightMat.emissiveIntensity = !tlOk ? 0.04 : braking ? 5.0 : headlightsOn ? 2.1 : 0.55;
     },
     setEnvironmentBoost: (intensity: number) => {

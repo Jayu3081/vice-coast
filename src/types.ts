@@ -91,7 +91,7 @@ export interface CarSpec {
   unlockLevel: number;
   soundType: EngineSoundType;
   engineConfigLabel: string;
-  soundPackId: '765lt' | 'gt3rs' | 'sto' | 'svj' | 'temerario' | 'turbos';
+  soundPackId: '765lt' | 'gt3rs' | 'sto' | 'svj' | 'temerario' | 'turbos' | 'chiron' | 'huayra' | 'user_lambo';
   audioSourceLabel: string;
   redlineRpm: number;
   licenseCredit: string;

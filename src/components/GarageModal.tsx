@@ -34,6 +34,7 @@ interface Props {
   onBuyUpgrade: (key: UpgradeKey) => void;
   onRepairCar: () => void;
   onRevEngine: (active: boolean) => void;
+  onPreviewBrandAudio?: (profileId: string) => void;
 }
 
 type GarageTab = 'cars' | 'style' | 'tuning';
@@ -65,6 +66,7 @@ export function GarageModal({
   onBuyUpgrade,
   onRepairCar,
   onRevEngine,
+  onPreviewBrandAudio,
 }: Props) {
   const [tab, setTab] = useState<GarageTab>('cars');
   const [brandFilter, setBrandFilter] = useState<BrandFilter>('all');
@@ -151,11 +153,22 @@ export function GarageModal({
               {pendingSlots.map((slot) => (
                 <div key={slot.brand} id={`gslot-${slot.brand}`} className="vc-slot-card">
                   <div className="vc-car-brand-tag" style={{ color: '#38bdf8' }}>
-                    {slot.brand.toUpperCase()} • LICENSED GLB SLOT READY
+                    {slot.brand.toUpperCase()} • REAL AUDIO LIVE • GLB SLOT READY
                   </div>
                   <div className="vc-car-name" style={{ fontSize: 12 }}>{slot.plannedName}</div>
                   <div className="vc-car-sub" style={{ marginTop: 2 }}>{slot.engineLabel}</div>
                   <div className="vc-slot-note">{slot.note}</div>
+                  {onPreviewBrandAudio && (
+                    <button
+                      id={`gpreview-audio-${slot.brand}`}
+                      className="vc-rev-btn"
+                      style={{ marginTop: 8, padding: '6px 10px', fontSize: 9.5 }}
+                      onClick={() => onPreviewBrandAudio(slot.audioProfileId)}
+                    >
+                      <Volume2 size={12} />
+                      <span>HEAR REAL {slot.brand.toUpperCase()} ENGINE</span>
+                    </button>
+                  )}
                 </div>
               ))}
             </div>

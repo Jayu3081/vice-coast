@@ -79,9 +79,28 @@ export function Minimap({ telemetry, race, gpsWaypoint, onTeleport, onSetWaypoin
     ctx.roundRect(0, 0, W, H, r);
     ctx.clip();
 
-    // Base ocean / water tint (soft muted steel-blue)
-    ctx.fillStyle = '#5c6f7e';
+    // Base coastal ocean gradient inspired by reference xx2e63lqgpmh1.png (turquoise shallow -> deep coastal teal)
+    const waterGrad = ctx.createLinearGradient(0, 0, W, H);
+    waterGrad.addColorStop(0, '#5a8f9a');
+    waterGrad.addColorStop(0.45, '#3b737f');
+    waterGrad.addColorStop(1, '#265360');
+    ctx.fillStyle = waterGrad;
     ctx.fillRect(0, 0, W, H);
+
+    // Subtle frosted coastal island/palm watermark emblem in top-left corner (reference xx2e63lqgpmh1.png)
+    ctx.save();
+    ctx.globalAlpha = 0.24;
+    ctx.fillStyle = '#d8e9ee';
+    ctx.beginPath();
+    ctx.arc(36, 36, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#3b737f';
+    ctx.beginPath();
+    ctx.arc(36, 44, 15, Math.PI, 0);
+    ctx.fill();
+    ctx.fillRect(22, 34, 28, 3);
+    ctx.fillRect(24, 40, 24, 2.5);
+    ctx.restore();
 
     // Helper to fill a world rectangle polygon projected through perspective
     const fillWorldRect = (x0: number, z0: number, x1: number, z1: number, color: string) => {
@@ -99,13 +118,15 @@ export function Minimap({ telemetry, race, gpsWaypoint, onTeleport, onSetWaypoin
       ctx.fill();
     };
 
-    // Mainland, beach, ridge park & islands (real worldLayout coordinates)
-    fillWorldRect(-620, -540, 26, 520, '#85888b'); // Mainland city ground
-    fillWorldRect(18, -540, 44, 520, '#b3ab9a'); // Sandy beachfront
-    fillWorldRect(-620, -140, -430, 480, '#728275'); // Sierra Vista ridge park
-    fillWorldRect(166, -48, 298, 258, '#85888b'); // Marina Island
-    fillWorldRect(162, -348, 385, -140, '#78897b'); // Palms Key Villa Island
-    fillWorldRect(168, -160, 204, -40, '#85888b'); // Connector causeway
+    // Mainland, curved sandy shoreline foam, ridge park & islands (real worldLayout coordinates)
+    fillWorldRect(-620, -540, 26, 520, '#858d91'); // Mainland city ground
+    // Curved tropical shoreline surf band (shallow foam edge)
+    fillWorldRect(18, -540, 50, 520, 'rgba(218, 238, 242, 0.36)');
+    fillWorldRect(18, -540, 42, 520, '#bcae9d'); // Sandy beachfront
+    fillWorldRect(-620, -140, -430, 480, '#6d8274'); // Sierra Vista ridge park
+    fillWorldRect(166, -48, 298, 258, '#858d91'); // Marina Island
+    fillWorldRect(162, -348, 385, -140, '#748a7a'); // Palms Key Villa Island
+    fillWorldRect(168, -160, 204, -40, '#858d91'); // Connector causeway
 
     // Subtle grass/sidewalk medians behind roads
     ctx.lineCap = 'round';

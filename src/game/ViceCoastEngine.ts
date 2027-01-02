@@ -76,8 +76,11 @@ declare global {
       repairCar: () => boolean;
       simulateImpact: (speedMs: number, localX: number, localZ: number) => void;
       getChaseCamMetrics: () => { dist: number; height: number; fov: number; speedKmh: number };
+      getCockpitCamMetrics: () => { localX: number; localY: number; localZ: number; fov: number; pitchDeg: number; yawDeg: number; speedKmh: number };
       getRaceRivalPositions: () => Array<{ name: string; x: number; z: number }>;
       setCarPose: (x: number, z: number, yaw: number, vx?: number, vz?: number) => void;
+      previewBrandAudio: (profileId: string) => Promise<void>;
+      getAudioDiagnostics: () => ReturnType<AudioEngine['getDiagnostics']>;
       startRace: (id: RaceId) => void;
       abortRace: () => void;
       getStats: () => ViceCoastSnapshot;
@@ -95,6 +98,7 @@ export class ViceCoastEngine {
   private sunLight!: DirectionalLight;
   private shadowGen!: ShadowGenerator;
   private pipeline: DefaultRenderingPipeline | null = null;
+  private glowLayer: { intensity: number } | null = null;
   private world!: CoastalWorldHandle;
   private garageStage!: GarageStageHandle;
   private car!: HeroCarRig;
@@ -337,8 +341,12 @@ export class ViceCoastEngine {
       this.pipeline.imageProcessing.toneMappingType = 1;
       this.pipeline.sharpenEnabled = cfg.sharpenEnabled;
       this.pipeline.sharpen.edgeAmount = 0.22;
+      // Keep GlowLayer disabled by default so HDR DefaultRenderingPipeline bloomThreshold handles neon halos cleanly
+      // without washing out white limestone sidewalks, car speculars, or doubling full-scene pass cost on GTX 1650!
+      this.glowLayer = null;
     } else {
       this.pipeline = null;
+      this.glowLayer = null;
     }
 
     this.updateLoad(24, 'Building Vice Coast open-world metropolis...');
@@ -487,6 +495,9 @@ export class ViceCoastEngine {
       this.pipeline.bloomEnabled = !isMob && cfg.bloomEnabled;
       this.pipeline.sharpenEnabled = !isMob && cfg.sharpenEnabled;
     }
+    if (this.glowLayer) {
+      this.glowLayer.intensity = !isMob && cfg.bloomEnabled ? 0.34 : 0.0;
+    }
 
     // Update directional shadows (cap mobile/iOS shadow map at 512px for Safari Jetsam VRAM safety!)
     const desiredShadowSize = isMob ? Math.min(512, this.resolveShadowSize()) : this.resolveShadowSize();
@@ -550,6 +561,9 @@ export class ViceCoastEngine {
       this.pipeline.samples = isMob ? 1 : settings.antiAliasing === 'msaa4' ? 4 : settings.antiAliasing === 'msaa2' ? 2 : 1;
       this.pipeline.bloomEnabled = !isMob && settings.bloom;
     }
+    if (this.glowLayer) {
+      this.glowLayer.intensity = !isMob && settings.bloom ? 0.34 : 0.0;
+    }
 
     if (this.inGarage || !settings.volumetricFog) {
       this.scene.fogMode = Scene.FOGMODE_NONE;
@@ -598,6 +612,20 @@ export class ViceCoastEngine {
   public setGarageRev(active: boolean): void {
     this.garageRevActive = active;
     if (active) this.audio.start();
+  }
+
+  public async previewBrandAudio(profileId: string): Promise<void> {
+    this.audio.start();
+    await this.audio.selectCar(profileId, true);
+    this.showNotice(
+      profileId === 'bugattiChiron'
+        ? 'AUDIO PREVIEW: Bugatti Chiron 8.0L W16 (CC BY 3.0)'
+        : profileId === 'paganiHuayra'
+        ? 'AUDIO PREVIEW: Pagani Huayra 6.0L TT-V12 (CC BY 3.0)'
+        : `AUDIO PREVIEW: ${profileId}`,
+      3.5
+    );
+    this.emitSnapshot(true);
   }
 
   public setDeviceAndQuality(device: DeviceMode, quality: QualityTier): void {
@@ -1564,17 +1592,26 @@ export class ViceCoastEngine {
       );
       this.chaseCam.fov = 0.88;
     } else if (this.scene.activeCamera === this.cockpitCam) {
-      const anchorWorld = this.car.cockpitAnchor.getAbsolutePosition();
+      // Compute driver eye position SYNCHRONOUSLY from carPos + carYaw + fixed cockpitLocalOffset!
+      // Eliminates stale getAbsolutePosition() lag (which zoomed backward 1–3m out of the car at high speed)
+      // and eliminates acceleration squat/brake dive/suspension pitch-roll shifting the eye or horizon.
+      const loc = this.car.cockpitLocalOffset;
+      const cosY = Math.cos(this.carYaw);
+      const sinY = Math.sin(this.carYaw);
+      const eyeX = this.carPos.x + loc.x * cosY + loc.z * sinY;
+      const eyeY = this.carPos.y + loc.y;
+      const eyeZ = this.carPos.z - loc.x * sinY + loc.z * cosY;
       const headYaw = this.carYaw + Math.max(-1.1, Math.min(1.1, this.mouseYawOffset));
       const headPitch = Math.max(-0.35, Math.min(0.35, this.mousePitchOffset));
-      this.cockpitCam.position.copyFrom(anchorWorld);
+      this.cockpitCam.position.set(eyeX, eyeY, eyeZ);
       this.cockpitCam.setTarget(
         new Vector3(
-          anchorWorld.x + Math.sin(headYaw) * 22,
-          anchorWorld.y - 0.14 - roadPitch * 16 - headPitch * 12,
-          anchorWorld.z + Math.cos(headYaw) * 22
+          eyeX + Math.sin(headYaw) * 22,
+          eyeY - 0.14 - headPitch * 12,
+          eyeZ + Math.cos(headYaw) * 22
         )
       );
+      this.cockpitCam.fov = 1.04;
     } else if (this.scene.activeCamera === this.orbitCam && !this.inGame) {
       this.orbitCam.alpha += dt * 0.12;
       this.orbitCam.target.copyFrom(this.carPos).addInPlace(new Vector3(0, 0.72, 0));
@@ -1749,6 +1786,27 @@ export class ViceCoastEngine {
           speedKmh: Math.round(Math.hypot(this.velX, this.velZ) * 3.6),
         };
       },
+      getCockpitCamMetrics: () => {
+        const dx = this.cockpitCam.position.x - this.carPos.x;
+        const dy = this.cockpitCam.position.y - this.carPos.y;
+        const dz = this.cockpitCam.position.z - this.carPos.z;
+        const cosY = Math.cos(this.carYaw);
+        const sinY = Math.sin(this.carYaw);
+        const localX = dx * cosY - dz * sinY;
+        const localZ = dx * sinY + dz * cosY;
+        const fwd = this.cockpitCam.getForwardRay().direction;
+        const pitchDeg = Math.asin(Math.max(-1, Math.min(1, fwd.y))) * (180 / Math.PI);
+        const yawDeg = (Math.atan2(fwd.x, fwd.z) - this.carYaw) * (180 / Math.PI);
+        return {
+          localX: Number(localX.toFixed(4)),
+          localY: Number(dy.toFixed(4)),
+          localZ: Number(localZ.toFixed(4)),
+          fov: Number(this.cockpitCam.fov.toFixed(4)),
+          pitchDeg: Number(pitchDeg.toFixed(3)),
+          yawDeg: Number((((yawDeg + 540) % 360) - 180).toFixed(3)),
+          speedKmh: Math.round(Math.hypot(this.velX, this.velZ) * 3.6),
+        };
+      },
       getRaceRivalPositions: () => this.raceSystem.getStatus(this.carPos.x, this.carPos.z).rivals.map((r) => ({ name: r.name, x: r.x, z: r.z })),
       setCarPose: (x, z, yaw, vx = 0, vz = 0) => {
         const surf = sampleWorldSurface(x, z);
@@ -1760,6 +1818,8 @@ export class ViceCoastEngine {
         this.car.root.position.copyFrom(this.carPos);
         this.car.root.rotation.y = this.carYaw;
       },
+      previewBrandAudio: async (profileId) => this.previewBrandAudio(profileId),
+      getAudioDiagnostics: () => this.audio.getDiagnostics(),
       startRace: (id) => this.startRace(id),
       abortRace: () => this.abortRace(),
       getStats: () => this.buildSnapshot(true),

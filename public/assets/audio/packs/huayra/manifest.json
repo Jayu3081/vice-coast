@@ -1,0 +1,42 @@
+{
+ "version": 1,
+ "name": "huayra-v12-ccby3",
+ "loops": [
+  {
+   "file": "on_1000.wav",
+   "rpm": 1000,
+   "layer": "on",
+   "gain": 1.0
+  },
+  {
+   "file": "on_2500.wav",
+   "rpm": 2500,
+   "layer": "on",
+   "gain": 1.0
+  },
+  {
+   "file": "on_4000.wav",
+   "rpm": 4000,
+   "layer": "on",
+   "gain": 1.0
+  },
+  {
+   "file": "on_5500.wav",
+   "rpm": 5500,
+   "layer": "on",
+   "gain": 1.0
+  },
+  {
+   "file": "on_7000.wav",
+   "rpm": 7000,
+   "layer": "on",
+   "gain": 1.0
+  },
+  {
+   "file": "off_3500.wav",
+   "rpm": 3500,
+   "layer": "off",
+   "gain": 1.0
+  }
+ ]
+}

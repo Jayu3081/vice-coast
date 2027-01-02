@@ -22,19 +22,22 @@ export const PENDING_BRAND_SLOTS: Array<{
   brand: 'bugatti' | 'pagani';
   plannedName: string;
   engineLabel: string;
+  audioProfileId: 'bugattiChiron' | 'paganiHuayra';
   note: string;
 }> = [
   {
     brand: 'bugatti',
     plannedName: 'Bugatti Hypercar Slot (Chiron / Tourbillon)',
-    engineLabel: '8.0L Quad-Turbo W16 Audio Profile Ready',
-    note: 'No freely redistributable CC0/CC-BY 3D GLB model is currently licensed in this repo. Drop a verified GLB into /assets/models/cars/bugatti/ and register its audio pack via audioEngine.registerAudioProfile().',
+    engineLabel: '8.0L Quad-Turbo W16 — Real CC BY 3.0 Chiron Audio LIVE',
+    audioProfileId: 'bugattiChiron',
+    note: 'Real Bugatti Chiron W16 multi-RPM WAV loops + rev clip are bundled & playable below! Drop a verified licensed GLB into /assets/models/cars/bugatti/ when ready.',
   },
   {
     brand: 'pagani',
     plannedName: 'Pagani Hypercar Slot (Huayra / Utopia)',
-    engineLabel: '6.0L Twin-Turbo V12 Audio Profile Ready',
-    note: 'No freely redistributable CC0/CC-BY 3D GLB model is currently licensed in this repo. Drop a verified GLB into /assets/models/cars/pagani/ and register its audio pack via audioEngine.registerAudioProfile().',
+    engineLabel: '6.0L Twin-Turbo V12 — Real CC BY 3.0 Huayra Audio LIVE',
+    audioProfileId: 'paganiHuayra',
+    note: 'Real Pagani Huayra V12 multi-RPM WAV loops + rev clip are bundled & playable below! Drop a verified licensed GLB into /assets/models/cars/pagani/ when ready.',
   },
 ];
 
@@ -53,8 +56,8 @@ export const CAR_CATALOG: CarSpec[] = [
     unlockLevel: 1,
     soundType: 'v12',
     engineConfigLabel: '6.5L NA V12 (L539)',
-    soundPackId: 'svj',
-    audioSourceLabel: 'Real CC BY 3.0 Lamborghini Aventador/SVJ 6.5L V12 recording (Wikimedia Commons)',
+    soundPackId: 'user_lambo',
+    audioSourceLabel: 'Supplied lambo.zip (mizanstock Lamborghini Urus 7.16s MP3 — single recording, not a full RPM bank)',
     redlineRpm: 8500,
     licenseCredit: 'Lamborghini Centenario LP 770-4 by SDC — CC BY 4.0',
     baseStats: { topSpeedKmh: 350, accel: 94, handling: 90, braking: 92, drift: 72 },

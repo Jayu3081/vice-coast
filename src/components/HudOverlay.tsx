@@ -78,7 +78,9 @@ export function HudOverlay({
   onSetWaypoint,
   onAbortRace,
 }: Props) {
-  const [showStats, setShowStats] = useState(device === 'pc');
+  const [showStats, setShowStats] = useState(
+    () => device === 'pc' && typeof window !== 'undefined' && window.innerWidth >= 1024 && window.innerHeight >= 560
+  );
   const [toastName, setToastName] = useState<string | null>(null);
   const [isPortrait, setIsPortrait] = useState(() =>
     typeof window !== 'undefined' ? window.innerHeight > window.innerWidth : false

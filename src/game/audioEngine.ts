@@ -19,23 +19,28 @@ interface LoadedLoop {
   rpm: number;
   layer: 'on' | 'off';
   gain: number;
+  normGain: number;
   buffer: AudioBuffer;
   source: AudioBufferSourceNode | null;
   gainNode: GainNode | null;
   panner: StereoPannerNode | null;
 }
 
+export type SoundPackId = '765lt' | 'gt3rs' | 'sto' | 'svj' | 'temerario' | 'turbos' | 'chiron' | 'huayra' | 'user_lambo';
+
 export interface CarAudioTuning {
-  packId: '765lt' | 'gt3rs' | 'sto' | 'svj' | 'temerario' | 'turbos';
+  packId: SoundPackId;
+  packBasePath?: string; // Optional override outside /assets/audio/packs/ (e.g. user-supplied recordings)
+  revClip?: string; // Recording played on start & garage rev preview
   pitchScale: number;
   masterGain: number;
   idleRpm: number;
   redlineRpm: number;
-  cylinders: number; // Used ONLY for subtle sub-bass crank-order chest rumble underneath real recordings
+  cylinders: number;
   lpBase: number;
   lpOpen: number;
-  exhaustDrive: number; // Soft-clip waveshaper warmth (0..1)
-  subRumbleGain: number; // Visceral low-end punch beneath real WAV pack
+  exhaustDrive: number; // Subtle warm saturation ONLY (never harsh clipping!)
+  subSineGain: number; // Clean sine-only sub-bass chest weight (zero sawtooth buzz!)
   turboAmount: number;
   electricWhine: number;
   crackleChance: number;
@@ -45,179 +50,258 @@ export interface CarAudioTuning {
   presenceFreq: number;
   airShelfDb: number;
   stereoSpread: number;
+  description: string;
 }
 
 const CAR_AUDIO_TUNING: Record<string, CarAudioTuning> = {
-  ferrari458: {
-    packId: 'temerario',
-    pitchScale: 1.03,
-    masterGain: 0.86,
-    idleRpm: 1050,
-    redlineRpm: 9000,
+  // FLAGSHIP LAMBORGHINI CENTENARIO — wired to USER-SUPPLIED lambo.zip (mizanstock Lamborghini Urus 7.16s MP3)
+  // Zero synthesized engine oscillators, zero artificial crackles/sub-sine so original recording character is preserved.
+  centenario: {
+    packId: 'user_lambo',
+    packBasePath: '/assets/audio/user_lambo',
+    revClip: '/assets/audio/user_lambo/urus_full.mp3',
+    pitchScale: 1.0,
+    masterGain: 0.95,
+    idleRpm: 950,
+    redlineRpm: 8500,
     cylinders: 8,
-    lpBase: 2050,
-    lpOpen: 12200,
-    exhaustDrive: 0.38,
-    subRumbleGain: 0.048,
+    lpBase: 6500,
+    lpOpen: 16500,
+    exhaustDrive: 0.04,
+    subSineGain: 0,
     turboAmount: 0,
     electricWhine: 0,
-    crackleChance: 0.62,
-    shiftPopGain: 0.32,
-    bassShelfDb: 3.5,
-    presenceDb: 6.2,
-    presenceFreq: 3100,
-    airShelfDb: 3.5,
-    stereoSpread: 0.22,
+    crackleChance: 0,
+    shiftPopGain: 0,
+    bassShelfDb: 1.5,
+    presenceDb: 1.0,
+    presenceFreq: 2800,
+    airShelfDb: 0.5,
+    stereoSpread: 0.08,
+    description: 'Supplied lambo.zip (Urus 7.16s MP3 — single pass-by clip; not a full RPM bank)',
   },
-  silviaS15: {
-    packId: 'sto',
-    pitchScale: 0.94,
-    masterGain: 0.78,
-    idleRpm: 900,
-    redlineRpm: 7600,
-    cylinders: 4,
-    lpBase: 1650,
-    lpOpen: 9200,
-    exhaustDrive: 0.34,
-    subRumbleGain: 0.042,
-    turboAmount: 0.92,
-    electricWhine: 0,
-    crackleChance: 0.78,
-    shiftPopGain: 0.34,
-    bassShelfDb: 4.5,
-    presenceDb: 4.0,
-    presenceFreq: 2200,
-    airShelfDb: 2.0,
-    stereoSpread: 0.16,
-  },
-  r34Gtr: {
-    packId: 'turbos',
-    pitchScale: 1.08,
-    masterGain: 0.82,
+  // PROGEN P1 GTR (McLaren-inspired 3.8L Twin-Turbo V8 + E-Motor)
+  mclarenP1: {
+    packId: '765lt',
+    pitchScale: 1.0,
+    masterGain: 0.92,
     idleRpm: 950,
-    redlineRpm: 8000,
-    cylinders: 6,
-    lpBase: 1750,
-    lpOpen: 9800,
-    exhaustDrive: 0.4,
-    subRumbleGain: 0.052,
+    redlineRpm: 8500,
+    cylinders: 8,
+    lpBase: 2250,
+    lpOpen: 12400,
+    exhaustDrive: 0.2,
+    subSineGain: 0.022,
+    turboAmount: 0.85,
+    electricWhine: 0.42,
+    crackleChance: 0.86,
+    shiftPopGain: 0.38,
+    bassShelfDb: 4.5,
+    presenceDb: 4.8,
+    presenceFreq: 2650,
+    airShelfDb: 2.8,
+    stereoSpread: 0.22,
+    description: '3.8L TT-V8 Hybrid • Real CC BY 3.0 McLaren 765LT/600LT/720S',
+  },
+  // PRE-WIRED BUGATTI CHIRON 8.0L QUAD-TURBO W16 PROFILE (ready for licensed GLB drop-in + garage preview!)
+  bugattiChiron: {
+    packId: 'chiron',
+    revClip: '/assets/audio/real_clips/chiron_rev.wav',
+    pitchScale: 1.0,
+    masterGain: 0.96,
+    idleRpm: 900,
+    redlineRpm: 7100,
+    cylinders: 16,
+    lpBase: 1900,
+    lpOpen: 11200,
+    exhaustDrive: 0.24,
+    subSineGain: 0.032,
     turboAmount: 0.96,
     electricWhine: 0,
     crackleChance: 0.72,
-    shiftPopGain: 0.34,
-    bassShelfDb: 4.5,
-    presenceDb: 4.5,
-    presenceFreq: 2450,
+    shiftPopGain: 0.46,
+    bassShelfDb: 6.0,
+    presenceDb: 4.2,
+    presenceFreq: 2250,
     airShelfDb: 2.5,
-    stereoSpread: 0.18,
+    stereoSpread: 0.28,
+    description: '8.0L Quad-Turbo W16 • Real CC BY 3.0 Bugatti Chiron',
   },
-  porsche930: {
-    packId: 'turbos',
-    pitchScale: 0.95,
-    masterGain: 0.82,
-    idleRpm: 880,
-    redlineRpm: 6800,
-    cylinders: 6,
-    lpBase: 1550,
-    lpOpen: 8800,
-    exhaustDrive: 0.36,
-    subRumbleGain: 0.058,
-    turboAmount: 0.86,
+  // PRE-WIRED PAGANI HUAYRA 6.0L TWIN-TURBO V12 PROFILE (ready for licensed GLB drop-in + garage preview!)
+  paganiHuayra: {
+    packId: 'huayra',
+    revClip: '/assets/audio/real_clips/huayra_rev.wav',
+    pitchScale: 1.0,
+    masterGain: 0.94,
+    idleRpm: 950,
+    redlineRpm: 7600,
+    cylinders: 12,
+    lpBase: 2350,
+    lpOpen: 13200,
+    exhaustDrive: 0.2,
+    subSineGain: 0.024,
+    turboAmount: 0.9,
     electricWhine: 0,
-    crackleChance: 0.64,
-    shiftPopGain: 0.3,
-    bassShelfDb: 5.5,
-    presenceDb: 3.5,
-    presenceFreq: 2100,
-    airShelfDb: 1.8,
-    stereoSpread: 0.18,
+    crackleChance: 0.82,
+    shiftPopGain: 0.42,
+    bassShelfDb: 4.2,
+    presenceDb: 5.8,
+    presenceFreq: 3050,
+    airShelfDb: 3.4,
+    stereoSpread: 0.28,
+    description: '6.0L Twin-Turbo V12 • Real CC BY 3.0 Pagani Huayra',
+  },
+  // Preserved Legacy Fleet — each with its own real CC BY 3.0 supercar recording!
+  ferrari458: {
+    packId: 'temerario',
+    pitchScale: 1.02,
+    masterGain: 0.92,
+    idleRpm: 1050,
+    redlineRpm: 9000,
+    cylinders: 8,
+    lpBase: 2350,
+    lpOpen: 13400,
+    exhaustDrive: 0.18,
+    subSineGain: 0.018,
+    turboAmount: 0,
+    electricWhine: 0,
+    crackleChance: 0.65,
+    shiftPopGain: 0.32,
+    bassShelfDb: 3.2,
+    presenceDb: 5.6,
+    presenceFreq: 3150,
+    airShelfDb: 3.2,
+    stereoSpread: 0.2,
+    description: '4.5L Flat-Plane V8 • Real CC BY 3.0 Temerario Novitec (closest legal match)',
   },
   carrera4s: {
     packId: 'gt3rs',
     pitchScale: 1.0,
-    masterGain: 0.85,
+    masterGain: 0.9,
     idleRpm: 980,
     redlineRpm: 9000,
     cylinders: 6,
-    lpBase: 1950,
-    lpOpen: 11800,
-    exhaustDrive: 0.36,
-    subRumbleGain: 0.044,
+    lpBase: 2200,
+    lpOpen: 12800,
+    exhaustDrive: 0.16,
+    subSineGain: 0.016,
     turboAmount: 0,
     electricWhine: 0,
-    crackleChance: 0.56,
+    crackleChance: 0.58,
     shiftPopGain: 0.28,
-    bassShelfDb: 3.5,
-    presenceDb: 5.5,
+    bassShelfDb: 3.0,
+    presenceDb: 5.2,
     presenceFreq: 2950,
     airShelfDb: 3.0,
-    stereoSpread: 0.22,
+    stereoSpread: 0.2,
+    description: 'High-Rev Flat-6 • Real CC BY 3.0 Porsche 911 GT3 RS',
   },
-  // FLAGSHIP LAMBORGHINI 6.5L NA V12: ferocious open titanium exhaust shriek + sub-bass chest thump!
-  centenario: {
-    packId: 'svj',
-    pitchScale: 1.02,
-    masterGain: 0.96,
-    idleRpm: 950,
-    redlineRpm: 8500,
-    cylinders: 12,
-    lpBase: 2350,
-    lpOpen: 13500,
-    exhaustDrive: 0.56,
-    subRumbleGain: 0.068,
-    turboAmount: 0,
+  porsche930: {
+    packId: 'turbos',
+    pitchScale: 0.95,
+    masterGain: 0.88,
+    idleRpm: 880,
+    redlineRpm: 6800,
+    cylinders: 6,
+    lpBase: 1750,
+    lpOpen: 9600,
+    exhaustDrive: 0.2,
+    subSineGain: 0.022,
+    turboAmount: 0.84,
     electricWhine: 0,
-    crackleChance: 0.9,
-    shiftPopGain: 0.46,
+    crackleChance: 0.64,
+    shiftPopGain: 0.3,
     bassShelfDb: 5.0,
-    presenceDb: 7.2,
-    presenceFreq: 3350,
-    airShelfDb: 4.5,
-    stereoSpread: 0.3,
+    presenceDb: 3.5,
+    presenceFreq: 2150,
+    airShelfDb: 2.0,
+    stereoSpread: 0.16,
+    description: 'Turbo Flat-6 • Real CC BY 3.0 Porsche 911 Turbo',
   },
-  // PROGEN P1 GTR (McLaren-inspired TT-V8 + Hybrid E-Motor)
-  mclarenP1: {
-    packId: '765lt',
-    pitchScale: 1.02,
-    masterGain: 0.9,
+  r34Gtr: {
+    packId: 'turbos',
+    pitchScale: 1.08,
+    masterGain: 0.88,
     idleRpm: 950,
-    redlineRpm: 8500,
-    cylinders: 8,
-    lpBase: 2100,
-    lpOpen: 11600,
-    exhaustDrive: 0.48,
-    subRumbleGain: 0.06,
-    turboAmount: 0.88,
-    electricWhine: 0.65,
-    crackleChance: 0.84,
-    shiftPopGain: 0.4,
-    bassShelfDb: 5.2,
-    presenceDb: 5.4,
-    presenceFreq: 2700,
-    airShelfDb: 3.2,
-    stereoSpread: 0.26,
+    redlineRpm: 8000,
+    cylinders: 6,
+    lpBase: 1900,
+    lpOpen: 10600,
+    exhaustDrive: 0.22,
+    subSineGain: 0.02,
+    turboAmount: 0.92,
+    electricWhine: 0,
+    crackleChance: 0.72,
+    shiftPopGain: 0.34,
+    bassShelfDb: 4.5,
+    presenceDb: 4.2,
+    presenceFreq: 2450,
+    airShelfDb: 2.5,
+    stereoSpread: 0.18,
+    description: 'Twin-Turbo 6-cyl • Real CC BY 3.0 Turbo pack (closest legal match)',
+  },
+  silviaS15: {
+    packId: 'sto',
+    pitchScale: 0.96,
+    masterGain: 0.86,
+    idleRpm: 900,
+    redlineRpm: 7600,
+    cylinders: 10,
+    lpBase: 1950,
+    lpOpen: 11200,
+    exhaustDrive: 0.2,
+    subSineGain: 0.018,
+    turboAmount: 0.82,
+    electricWhine: 0,
+    crackleChance: 0.78,
+    shiftPopGain: 0.34,
+    bassShelfDb: 3.8,
+    presenceDb: 4.5,
+    presenceFreq: 2550,
+    airShelfDb: 2.2,
+    stereoSpread: 0.18,
+    description: 'Real CC BY 3.0 Huracán Performante V10 (pitch-tuned for tuner)',
   },
 };
 
-function makeSaturationCurve(amount: number): Float32Array<ArrayBuffer> {
-  const k = 1 + amount * 14;
+function makeWarmCurve(amount: number): Float32Array<ArrayBuffer> {
+  const k = Math.max(0.2, amount * 4.5);
   const n = 1024;
   const curve = new Float32Array(new ArrayBuffer(n * 4));
   for (let i = 0; i < n; i++) {
     const x = (i * 2) / n - 1;
-    // Slight asymmetric even-harmonic tube/exhaust warmth
-    const asym = x >= 0 ? x : x * 0.92;
-    curve[i] = ((1 + k) * asym) / (1 + k * Math.abs(asym));
+    curve[i] = Math.tanh(x * (1 + k)) / Math.tanh(1 + k);
   }
   return curve;
+}
+
+/** Computes clean per-buffer RMS gain normalization so quiet -20dBFS recordings match roaring studio loudness */
+function computeBufferNormGain(buf: AudioBuffer, targetRms = 0.22): number {
+  const ch = buf.getChannelData(0);
+  const step = Math.max(1, Math.floor(ch.length / 16000));
+  let sumSq = 0;
+  let peak = 0;
+  let count = 0;
+  for (let i = 0; i < ch.length; i += step) {
+    const v = ch[i];
+    sumSq += v * v;
+    const av = Math.abs(v);
+    if (av > peak) peak = av;
+    count++;
+  }
+  const rms = Math.sqrt(sumSq / Math.max(1, count));
+  if (rms < 0.005) return 1.0;
+  let g = targetRms / rms;
+  if (peak * g > 0.92) g = 0.92 / Math.max(0.01, peak);
+  return Math.max(0.8, Math.min(4.2, g));
 }
 
 export interface AudioUpdateState {
   rpm: number;
   throttle: number;
   speedKmh: number;
-  rainIntensity: number; // 0..1
-  driftSlip: number; // 0..1
+  rainIntensity: number;
+  driftSlip: number;
   braking: boolean;
   interior: boolean;
   garageRevActive?: boolean;
@@ -236,10 +320,8 @@ export class AudioEngine {
   private engPerspectiveLP: BiquadFilterNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
 
-  // Crank-order visceral sub-bass chest rumble (layered under real WAV packs)
-  private subOsc1: OscillatorNode | null = null;
-  private subOsc2: OscillatorNode | null = null;
-  private subLP: BiquadFilterNode | null = null;
+  // Clean pure-SINE sub-bass chest rumble ONLY (zero harsh sawtooth buzz!)
+  private subSine: OscillatorNode | null = null;
   private subGain: GainNode | null = null;
 
   // Environmental & aux layers
@@ -250,42 +332,50 @@ export class AudioEngine {
   private turboGain: GainNode | null = null;
   private evOsc: OscillatorNode | null = null;
   private evGain: GainNode | null = null;
-  private rivalOsc: OscillatorNode | null = null;
-  private rivalGain: GainNode | null = null;
+  private rivalNoiseGain: GainNode | null = null;
+  private rivalNoiseFilter: BiquadFilterNode | null = null;
 
-  // Per-pack cache + active car loops
-  private bufferCache = new Map<string, Array<{ rpm: number; layer: 'on' | 'off'; gain: number; buffer: AudioBuffer }>>();
+  // Per-pack cache + real rev clip cache + active car loops
+  private bufferCache = new Map<string, Array<{ rpm: number; layer: 'on' | 'off'; gain: number; normGain: number; buffer: AudioBuffer }>>();
+  private revClipCache = new Map<string, AudioBuffer>();
   private activeLoops: LoadedLoop[] = [];
-  private activeCarId: CarId = 'centenario';
+  private activeRevSource: AudioBufferSourceNode | null = null;
+  private activeCarId: string = 'centenario';
   private activeTuning: CarAudioTuning = CAR_AUDIO_TUNING.centenario;
   private loadingCarToken = 0;
-
-  // Fallback harmonic synth (ONLY active during brief pack fetch before real WAV loops attach)
-  private fbOsc1: OscillatorNode | null = null;
-  private fbOsc2: OscillatorNode | null = null;
-  private fbGain: GainNode | null = null;
-  private fbFilter: BiquadFilterNode | null = null;
   private usingRealSamples = false;
 
   // Dynamic state
   private muted = false;
-  private volume = 0.85;
+  private volume = 0.88;
   private started = false;
   private prevThrottle = 0;
   private lastCrackleMs = 0;
   private lastTurboBoost = 0;
   private lastImpactMs = 0;
 
-  /** Scalable registration hook: add future Bugatti/Pagani/custom car profiles without changing AudioEngine */
+  /** Scalable registration hook: add future supercar/hypercar profiles without rewriting AudioEngine */
   public registerAudioProfile(id: string, profile: CarAudioTuning): void {
     CAR_AUDIO_TUNING[id] = profile;
   }
 
+  public getDiagnostics() {
+    return {
+      started: this.started,
+      activeProfileId: this.activeCarId,
+      packId: this.activeTuning.packId,
+      usingRealSamples: this.usingRealSamples,
+      activeLoopCount: this.activeLoops.length,
+      cachedPacks: Array.from(this.bufferCache.keys()),
+      avgNormGain: this.activeLoops.length
+        ? Number((this.activeLoops.reduce((a, b) => a + b.normGain, 0) / this.activeLoops.length).toFixed(2))
+        : 0,
+    };
+  }
+
   public start(): void {
     if (this.started) {
-      if (this.ctx?.state === 'suspended') {
-        void this.ctx.resume();
-      }
+      if (this.ctx?.state === 'suspended') void this.ctx.resume();
       return;
     }
     try {
@@ -295,44 +385,43 @@ export class AudioEngine {
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.muted ? 0 : this.volume;
 
-      // Studio bus compressor / soft peak limiter
       const comp = this.ctx.createDynamicsCompressor();
-      comp.threshold.value = -8;
-      comp.knee.value = 14;
-      comp.ratio.value = 4.2;
-      comp.attack.value = 0.003;
-      comp.release.value = 0.12;
+      comp.threshold.value = -6;
+      comp.knee.value = 16;
+      comp.ratio.value = 4.0;
+      comp.attack.value = 0.004;
+      comp.release.value = 0.14;
       this.masterGain.connect(comp);
       comp.connect(this.ctx.destination);
 
-      // Engine bus -> Titanium Exhaust Saturation -> Low-Shelf -> Presence Peak -> Air Shelf -> Perspective LP
       this.engineBus = this.ctx.createGain();
-      this.engineBus.gain.value = 1.05;
+      this.engineBus.gain.value = 1.0;
 
+      // Gentle tanh warmth ONLY — never clips or buzzes real supercar recordings!
       this.exhaustShaper = this.ctx.createWaveShaper();
-      this.exhaustShaper.curve = makeSaturationCurve(this.activeTuning.exhaustDrive);
+      this.exhaustShaper.curve = makeWarmCurve(this.activeTuning.exhaustDrive);
       this.exhaustShaper.oversample = '2x';
 
       this.engBass = this.ctx.createBiquadFilter();
       this.engBass.type = 'lowshelf';
-      this.engBass.frequency.value = 140;
+      this.engBass.frequency.value = 135;
       this.engBass.gain.value = this.activeTuning.bassShelfDb;
 
       this.engPresence = this.ctx.createBiquadFilter();
       this.engPresence.type = 'peaking';
       this.engPresence.frequency.value = this.activeTuning.presenceFreq;
-      this.engPresence.Q.value = 1.05;
+      this.engPresence.Q.value = 0.95;
       this.engPresence.gain.value = this.activeTuning.presenceDb;
 
       this.engAir = this.ctx.createBiquadFilter();
       this.engAir.type = 'highshelf';
-      this.engAir.frequency.value = 5200;
+      this.engAir.frequency.value = 5400;
       this.engAir.gain.value = this.activeTuning.airShelfDb;
 
       this.engPerspectiveLP = this.ctx.createBiquadFilter();
       this.engPerspectiveLP.type = 'lowpass';
-      this.engPerspectiveLP.frequency.value = 11500;
-      this.engPerspectiveLP.Q.value = 0.65;
+      this.engPerspectiveLP.frequency.value = 12800;
+      this.engPerspectiveLP.Q.value = 0.6;
 
       this.engineBus.connect(this.exhaustShaper);
       this.exhaustShaper.connect(this.engBass);
@@ -341,42 +430,17 @@ export class AudioEngine {
       this.engAir.connect(this.engPerspectiveLP);
       this.engPerspectiveLP.connect(this.masterGain);
 
-      // Sub-bass crank-order chest rumble (gives exotic V12/TT-V8 body & authority!)
-      this.subOsc1 = this.ctx.createOscillator();
-      this.subOsc2 = this.ctx.createOscillator();
-      this.subOsc1.type = 'sawtooth';
-      this.subOsc2.type = 'triangle';
-      this.subLP = this.ctx.createBiquadFilter();
-      this.subLP.type = 'lowpass';
-      this.subLP.frequency.value = 210;
-      this.subLP.Q.value = 1.4;
+      // Pure sine sub-bass chest thump (NO sawtooth, NO buzz!)
+      this.subSine = this.ctx.createOscillator();
+      this.subSine.type = 'sine';
+      this.subSine.frequency.value = 52;
       this.subGain = this.ctx.createGain();
       this.subGain.gain.value = 0;
-      this.subOsc1.connect(this.subLP);
-      this.subOsc2.connect(this.subLP);
-      this.subLP.connect(this.subGain);
+      this.subSine.connect(this.subGain);
       this.subGain.connect(this.engBass);
-      this.subOsc1.start();
-      this.subOsc2.start();
+      this.subSine.start();
 
-      // Subtle fallback synth ONLY while pack downloads
-      this.fbOsc1 = this.ctx.createOscillator();
-      this.fbOsc2 = this.ctx.createOscillator();
-      this.fbOsc1.type = 'sawtooth';
-      this.fbOsc2.type = 'sawtooth';
-      this.fbFilter = this.ctx.createBiquadFilter();
-      this.fbFilter.type = 'lowpass';
-      this.fbFilter.frequency.value = 780;
-      this.fbGain = this.ctx.createGain();
-      this.fbGain.gain.value = 0;
-      this.fbOsc1.connect(this.fbFilter);
-      this.fbOsc2.connect(this.fbFilter);
-      this.fbFilter.connect(this.fbGain);
-      this.fbGain.connect(this.engineBus);
-      this.fbOsc1.start();
-      this.fbOsc2.start();
-
-      // Shared white-noise buffer for rain, tire screech, BOV hiss, exhaust crackles, crashes & glass
+      // Shared white-noise buffer for rain, tire screech, BOV hiss, exhaust crackles, pass-by whoosh & crashes
       const bufSize = this.ctx.sampleRate * 2;
       this.noiseBuf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
       const data = this.noiseBuf.getChannelData(0);
@@ -410,7 +474,22 @@ export class AudioEngine {
       this.screechGain.connect(this.masterGain);
       screechNoise.start();
 
-      // Turbo spool whistle (active only on turbocharged cars)
+      // Bandpass wind/exhaust pass-by whoosh for passing race rivals (ZERO sawtooth buzz!)
+      const rNoise = this.ctx.createBufferSource();
+      rNoise.buffer = this.noiseBuf;
+      rNoise.loop = true;
+      this.rivalNoiseFilter = this.ctx.createBiquadFilter();
+      this.rivalNoiseFilter.type = 'bandpass';
+      this.rivalNoiseFilter.frequency.value = 420;
+      this.rivalNoiseFilter.Q.value = 1.8;
+      this.rivalNoiseGain = this.ctx.createGain();
+      this.rivalNoiseGain.gain.value = 0;
+      rNoise.connect(this.rivalNoiseFilter);
+      this.rivalNoiseFilter.connect(this.rivalNoiseGain);
+      this.rivalNoiseGain.connect(this.masterGain);
+      rNoise.start();
+
+      // Subtle turbo spool whistle (active only on turbocharged cars)
       this.turboOsc = this.ctx.createOscillator();
       this.turboOsc.type = 'sine';
       this.turboOsc.frequency.value = 1800;
@@ -420,7 +499,7 @@ export class AudioEngine {
       this.turboGain.connect(this.engineBus);
       this.turboOsc.start();
 
-      // Hybrid e-motor torque-fill whine (Progen P1 GTR)
+      // Subtle hybrid e-motor torque-fill whine (Progen P1 GTR)
       this.evOsc = this.ctx.createOscillator();
       this.evOsc.type = 'sine';
       this.evOsc.frequency.value = 650;
@@ -430,20 +509,6 @@ export class AudioEngine {
       this.evGain.connect(this.engineBus);
       this.evOsc.start();
 
-      // Passing race rival Doppler layer
-      this.rivalOsc = this.ctx.createOscillator();
-      this.rivalOsc.type = 'sawtooth';
-      this.rivalOsc.frequency.value = 135;
-      const rivalLP = this.ctx.createBiquadFilter();
-      rivalLP.type = 'lowpass';
-      rivalLP.frequency.value = 950;
-      this.rivalGain = this.ctx.createGain();
-      this.rivalGain.gain.value = 0;
-      this.rivalOsc.connect(rivalLP);
-      rivalLP.connect(this.rivalGain);
-      this.rivalGain.connect(this.masterGain);
-      this.rivalOsc.start();
-
       this.started = true;
       void this.selectCar(this.activeCarId, false);
     } catch {
@@ -451,7 +516,6 @@ export class AudioEngine {
     }
   }
 
-  /** Stops all active engine loop buffer nodes cleanly so cars NEVER overlap */
   private stopActiveLoops(): void {
     const now = this.ctx?.currentTime ?? 0;
     for (const lp of this.activeLoops) {
@@ -467,27 +531,60 @@ export class AudioEngine {
     }
     this.activeLoops = [];
     this.usingRealSamples = false;
+    try {
+      this.activeRevSource?.stop();
+    } catch {
+      // ignore
+    }
+    this.activeRevSource = null;
   }
 
-  /** Switches complete engine audio profile to match the selected car model */
-  public async selectCar(carId: CarId, playStarter = false): Promise<void> {
+  /** Plays genuine CC BY 3.0 recorded rev/startup snippet for Lamborghini, Bugatti, Pagani previews */
+  public async playProfileRevSample(profileId?: string): Promise<void> {
+    if (!this.started || !this.ctx || !this.masterGain || this.muted) return;
+    const tun = profileId ? (CAR_AUDIO_TUNING[profileId] || this.activeTuning) : this.activeTuning;
+    if (!tun.revClip) {
+      this.playExhaustPop(0.45, 0.2);
+      return;
+    }
+    try {
+      let buf = this.revClipCache.get(tun.revClip);
+      if (!buf) {
+        const res = await fetch(assetUrl(tun.revClip));
+        if (!res.ok) return;
+        const arr = await res.arrayBuffer();
+        if (!this.ctx) return;
+        buf = await this.ctx.decodeAudioData(arr.slice(0));
+        this.revClipCache.set(tun.revClip, buf);
+      }
+      try { this.activeRevSource?.stop(); } catch { /* ignore */ }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.85 * this.volume;
+      src.connect(g);
+      g.connect(this.masterGain);
+      src.start();
+      this.activeRevSource = src;
+    } catch {
+      // Ignore network/decode issues cleanly
+    }
+  }
+
+  /** Switches complete engine audio profile to match any CarId OR pre-wired brand profile ID ('bugattiChiron', 'paganiHuayra') */
+  public async selectCar(carId: CarId | string, playStarter = false): Promise<void> {
     const hadPrevious = this.started && this.activeLoops.length > 0 && this.activeCarId !== carId;
     this.activeCarId = carId;
     this.activeTuning = CAR_AUDIO_TUNING[carId] || CAR_AUDIO_TUNING.centenario;
     const token = ++this.loadingCarToken;
 
     if (!this.started || !this.ctx || !this.engineBus) return;
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
-    }
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
 
-    if (hadPrevious && !this.muted) {
-      this.playEngineShutdown();
-    }
+    if (hadPrevious && !this.muted) this.playEngineShutdown();
     this.stopActiveLoops();
 
-    // Re-tune entire studio EQ & waveshaper chain for the selected vehicle
-    if (this.exhaustShaper) this.exhaustShaper.curve = makeSaturationCurve(this.activeTuning.exhaustDrive);
+    if (this.exhaustShaper) this.exhaustShaper.curve = makeWarmCurve(this.activeTuning.exhaustDrive);
     if (this.engBass) this.engBass.gain.value = this.activeTuning.bassShelfDb;
     if (this.engPresence) {
       this.engPresence.frequency.value = this.activeTuning.presenceFreq;
@@ -496,28 +593,34 @@ export class AudioEngine {
     if (this.engAir) this.engAir.gain.value = this.activeTuning.airShelfDb;
 
     if (playStarter && !this.muted) {
-      this.playEngineStart();
+      if (this.activeTuning.revClip) {
+        void this.playProfileRevSample(carId);
+      } else {
+        this.playEngineStart();
+      }
     }
 
     const packId = this.activeTuning.packId;
+    const basePath = this.activeTuning.packBasePath || `/assets/audio/packs/${packId}`;
     let cached = this.bufferCache.get(packId);
     if (!cached) {
       try {
-        const mRes = await fetch(assetUrl(`/assets/audio/packs/${packId}/manifest.json`));
+        const mRes = await fetch(assetUrl(`${basePath}/manifest.json`));
         if (!mRes.ok) throw new Error(`manifest HTTP ${mRes.status}`);
         const manifest = (await mRes.json()) as PackManifest;
-        const rawDecoded: Array<{ rpm: number; layer: 'on' | 'off'; gain: number; buffer: AudioBuffer }> = [];
+        const rawDecoded: Array<{ rpm: number; layer: 'on' | 'off'; gain: number; normGain: number; buffer: AudioBuffer }> = [];
         await Promise.all(
           manifest.loops.map(async (entry) => {
-            const wRes = await fetch(assetUrl(`/assets/audio/packs/${packId}/${entry.file}`));
+            const wRes = await fetch(assetUrl(`${basePath}/${entry.file}`));
             if (!wRes.ok) return;
             const arr = await wRes.arrayBuffer();
             if (!this.ctx) return;
             const buf = await this.ctx.decodeAudioData(arr.slice(0));
-            rawDecoded.push({ rpm: entry.rpm, layer: entry.layer, gain: entry.gain || 1.0, buffer: buf });
+            const normGain = computeBufferNormGain(buf, 0.22);
+            rawDecoded.push({ rpm: entry.rpm, layer: entry.layer, gain: entry.gain || 1.0, normGain, buffer: buf });
           })
         );
-        // Critical anti-buzz filter: drop ultra-short <0.30s loops that create robotic drone artifacts!
+        // Drop ultra-short <0.30s loops that create robotic buzzing drones!
         const filterLayer = (layer: 'on' | 'off') => {
           const all = rawDecoded.filter((d) => d.layer === layer);
           const clean = all.filter((d) => d.buffer.duration >= 0.30);
@@ -527,7 +630,7 @@ export class AudioEngine {
         cached = merged;
         this.bufferCache.set(packId, cached);
       } catch {
-        return; // Keep gentle fallback synth
+        return;
       }
     }
 
@@ -546,7 +649,7 @@ export class AudioEngine {
       let panner: StereoPannerNode | null = null;
       if (typeof this.ctx.createStereoPanner === 'function') {
         panner = this.ctx.createStereoPanner();
-        panner.pan.value = (idx % 2 === 0 ? -1 : 1) * spread * 0.55;
+        panner.pan.value = (idx % 2 === 0 ? -1 : 1) * spread * 0.5;
         src.connect(g);
         g.connect(panner);
         panner.connect(this.engineBus);
@@ -555,11 +658,12 @@ export class AudioEngine {
         g.connect(this.engineBus);
       }
 
-      src.start(0, Math.random() * Math.min(0.28, item.buffer.duration * 0.45));
+      src.start(0, Math.random() * Math.min(0.32, item.buffer.duration * 0.4));
       this.activeLoops.push({
         rpm: item.rpm,
         layer: item.layer,
         gain: item.gain,
+        normGain: item.normGain,
         buffer: item.buffer,
         source: src,
         gainNode: g,
@@ -568,76 +672,56 @@ export class AudioEngine {
     });
 
     this.usingRealSamples = this.activeLoops.length > 0;
-    if (this.fbGain && this.usingRealSamples) {
-      this.fbGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
-    }
   }
 
   public getActiveAudioLabel(): string {
-    const spec = CAR_MAP[this.activeCarId];
-    return this.usingRealSamples
-      ? `${spec.engineConfigLabel} • Studio DSP + Real CC BY 3.0 (${spec.soundPackId.toUpperCase()})`
-      : `${spec.engineConfigLabel}`;
+    const tun = CAR_AUDIO_TUNING[this.activeCarId];
+    if (tun) return this.usingRealSamples ? tun.description : `${tun.description} (loading...)`;
+    const spec = CAR_MAP[this.activeCarId as CarId];
+    return spec ? spec.engineConfigLabel : 'Supercar Audio';
   }
 
-  /** Fierce supercar ignition bark & starter crank */
   public playEngineStart(): void {
     if (!this.started || !this.ctx || !this.engineBus || this.muted) return;
-    const now = this.ctx.currentTime;
-    const crank = this.ctx.createOscillator();
-    const cg = this.ctx.createGain();
-    crank.type = 'sawtooth';
-    crank.frequency.setValueAtTime(108, now);
-    crank.frequency.linearRampToValueAtTime(215, now + 0.16);
-    crank.frequency.exponentialRampToValueAtTime(84, now + 0.42);
-    cg.gain.setValueAtTime(0.001, now);
-    cg.gain.linearRampToValueAtTime(0.16, now + 0.05);
-    cg.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
-    const lp = this.ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(1400, now);
-    lp.frequency.exponentialRampToValueAtTime(480, now + 0.42);
-    crank.connect(lp);
-    lp.connect(cg);
-    cg.connect(this.engineBus);
-    crank.start(now);
-    crank.stop(now + 0.46);
-    this.playExhaustPop(0.45, 0.22);
+    if (this.activeTuning.revClip) {
+      void this.playProfileRevSample(this.activeCarId);
+      return;
+    }
+    this.playExhaustPop(0.45, 0.2);
     setTimeout(() => this.playExhaustPop(0.28, 0.14), 110);
   }
 
-  /** Brief engine spool-down on car switch / shutdown */
   public playEngineShutdown(): void {
     if (!this.started || !this.ctx || !this.masterGain || this.muted) return;
     try {
       const now = this.ctx.currentTime;
       const o = this.ctx.createOscillator();
       const g = this.ctx.createGain();
-      o.type = 'triangle';
-      o.frequency.setValueAtTime(95, now);
-      o.frequency.exponentialRampToValueAtTime(28, now + 0.26);
-      g.gain.setValueAtTime(0.06, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      o.type = 'sine';
+      o.frequency.setValueAtTime(78, now);
+      o.frequency.exponentialRampToValueAtTime(28, now + 0.24);
+      g.gain.setValueAtTime(0.055, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
       o.connect(g);
       g.connect(this.masterGain);
       o.start(now);
-      o.stop(now + 0.3);
+      o.stop(now + 0.28);
     } catch {
       // ignore
     }
   }
 
-  public playExhaustPop(gainScale = 0.32, duration = 0.12): void {
+  public playExhaustPop(gainScale = 0.32, duration = 0.11): void {
     if (!this.started || !this.ctx || !this.noiseBuf || !this.engineBus || this.muted) return;
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuf;
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(320 + Math.random() * 680, now);
-    bp.Q.value = 1.25;
+    bp.frequency.setValueAtTime(340 + Math.random() * 640, now);
+    bp.Q.value = 1.2;
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(Math.max(0.001, gainScale * this.volume * 0.56), now);
+    g.gain.setValueAtTime(Math.max(0.001, gainScale * this.volume * 0.5), now);
     g.gain.exponentialRampToValueAtTime(0.001, now + duration);
     src.connect(bp);
     bp.connect(g);
@@ -657,7 +741,7 @@ export class AudioEngine {
     bp.Q.value = 3.0;
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.12 * intensity * this.volume, now + 0.015);
+    g.gain.linearRampToValueAtTime(0.11 * intensity * this.volume, now + 0.015);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
     src.connect(bp);
     bp.connect(g);
@@ -665,7 +749,6 @@ export class AudioEngine {
     src.start(now, Math.random() * 0.5, 0.32);
   }
 
-  /** Metallic crash crunch + glass shatter audio scaled by real impact severity (0..1) */
   public playCollisionImpact(severity: number, glassShattered = false): void {
     if (!this.started || !this.ctx || !this.noiseBuf || !this.masterGain || this.muted) return;
     const nowMs = performance.now();
@@ -675,7 +758,6 @@ export class AudioEngine {
     const s = Math.max(0.12, Math.min(1.0, severity));
     const now = this.ctx.currentTime;
 
-    // Deep body thud
     const thud = this.ctx.createOscillator();
     const tg = this.ctx.createGain();
     thud.type = 'sine';
@@ -688,7 +770,6 @@ export class AudioEngine {
     thud.start(now);
     thud.stop(now + 0.28);
 
-    // Metallic crunch burst
     const crunch = this.ctx.createBufferSource();
     crunch.buffer = this.noiseBuf;
     const bp = this.ctx.createBiquadFilter();
@@ -703,7 +784,6 @@ export class AudioEngine {
     cg.connect(this.masterGain);
     crunch.start(now, Math.random() * 0.6, 0.42);
 
-    // Crisp windshield / headlight glass shatter
     if (glassShattered) {
       const gl = this.ctx.createBufferSource();
       gl.buffer = this.noiseBuf;
@@ -741,7 +821,6 @@ export class AudioEngine {
 
   public playGearShift(downshift = false): void {
     if (downshift) {
-      // Aggressive throttle-blip & double exhaust crack on downshifts!
       this.playExhaustPop(this.activeTuning.shiftPopGain * 1.15, 0.12);
       setTimeout(() => this.playExhaustPop(this.activeTuning.shiftPopGain * 0.72, 0.08), 65);
     } else {
@@ -763,7 +842,7 @@ export class AudioEngine {
     const rpmNorm = (rpmClamped - tun.idleRpm) / Math.max(1000, tun.redlineRpm - tun.idleRpm);
     const thr = Math.max(0, Math.min(1, state.throttle));
 
-    // Wide open exotic titanium scream outdoors vs warm muffled cockpit interior
+    // Wide open exotic scream outdoors vs warm muffled cockpit interior
     const lpTarget = state.interior
       ? Math.min(2200, 820 + rpmNorm * 1350)
       : tun.lpBase + rpmNorm * (tun.lpOpen - tun.lpBase) + thr * 1400;
@@ -786,17 +865,15 @@ export class AudioEngine {
     this.prevThrottle = thr;
     this.lastTurboBoost = thr * Math.min(1, rpmNorm * 1.25);
 
-    // Crank-order visceral sub-bass chest rumble (tracks exact firing frequency!)
-    if (this.subOsc1 && this.subOsc2 && this.subGain && this.subLP) {
-      const firingHz = Math.max(26, Math.min(340, (rpmClamped / 60) * (tun.cylinders / 2) * 0.25));
-      this.subOsc1.frequency.setTargetAtTime(firingHz, now, 0.03);
-      this.subOsc2.frequency.setTargetAtTime(firingHz * 1.5, now, 0.03);
-      this.subLP.frequency.setTargetAtTime(145 + rpmNorm * 110, now, 0.05);
-      const subVol = this.usingRealSamples ? tun.subRumbleGain * (0.55 + thr * 0.72 + rpmNorm * 0.28) : 0;
-      this.subGain.gain.setTargetAtTime(subVol, now, 0.045);
+    // Subtle pure-SINE chest sub-bass weight beneath RMS-normalized real recordings
+    if (this.subSine && this.subGain) {
+      const subHz = Math.max(32, Math.min(130, 32 + rpmNorm * 68));
+      this.subSine.frequency.setTargetAtTime(subHz, now, 0.035);
+      const subVol = this.usingRealSamples ? tun.subSineGain * (0.4 + thr * 0.7) : 0;
+      this.subGain.gain.setTargetAtTime(subVol, now, 0.05);
     }
 
-    // Crossfade clean real CC BY 3.0 ON/OFF RPM loops (short buzzing loops already removed!)
+    // Crossfade RMS-normalized REAL CC BY 3.0 ON/OFF RPM loops
     if (this.usingRealSamples && this.activeLoops.length > 0) {
       const renderLayer = (layer: 'on' | 'off', layerWeight: number) => {
         const list = this.activeLoops.filter((l) => l.layer === layer);
@@ -830,54 +907,51 @@ export class AudioEngine {
           else if (item === lo) w = wLo;
           else if (item === hi) w = wHi;
 
-          const rate = Math.max(0.55, Math.min(2.15, (rpmClamped / item.rpm) * tun.pitchScale));
-          item.source.playbackRate.setTargetAtTime(rate, now, 0.025);
-          const vol = w * layerWeight * tun.masterGain * item.gain * (0.64 + rpmNorm * 0.42);
+          const isSingleClip = tun.packId === 'user_lambo';
+          const rawRate = isSingleClip ? 0.68 + rpmNorm * 0.72 : (rpmClamped / item.rpm) * tun.pitchScale;
+          const rate = isSingleClip
+            ? Math.max(0.62, Math.min(1.42, rawRate))
+            : Math.max(0.58, Math.min(1.95, rawRate));
+          item.source.playbackRate.setTargetAtTime(rate, now, 0.03);
+          // Multiply by item.normGain so quiet packs play cleanly at studio loudness!
+          const vol = w * layerWeight * tun.masterGain * item.gain * item.normGain * (0.48 + rpmNorm * 0.52);
           item.gainNode.gain.setTargetAtTime(vol, now, 0.04);
         }
       };
 
       const hasOff = this.activeLoops.some((l) => l.layer === 'off');
-      const onWeight = hasOff ? 0.34 + thr * 0.66 : 0.48 + thr * 0.52;
-      const offWeight = hasOff ? (1 - thr) * 0.55 : 0;
+      const onWeight = hasOff ? 0.36 + thr * 0.64 : 0.52 + thr * 0.48;
+      const offWeight = hasOff ? (1 - thr) * 0.52 : 0;
       renderLayer('on', onWeight);
       if (hasOff) renderLayer('off', offWeight);
-    } else if (this.fbOsc1 && this.fbOsc2 && this.fbGain && this.fbFilter) {
-      const f = 55 + rpmNorm * 240;
-      this.fbOsc1.frequency.setTargetAtTime(f * tun.pitchScale, now, 0.04);
-      this.fbOsc2.frequency.setTargetAtTime(f * 1.995 * tun.pitchScale, now, 0.04);
-      this.fbFilter.frequency.setTargetAtTime(420 + rpmNorm * 1800, now, 0.05);
-      this.fbGain.gain.setTargetAtTime(0.05 + thr * 0.06, now, 0.06);
     }
 
-    // Turbo spool whistle
+    // Subtle turbo spool whistle
     if (this.turboOsc && this.turboGain) {
       const tb = tun.turboAmount * Math.max(0, thr * rpmNorm - 0.16);
       this.turboOsc.frequency.setTargetAtTime(1650 + rpmNorm * 3100, now, 0.05);
-      this.turboGain.gain.setTargetAtTime(tb * 0.028, now, 0.06);
+      this.turboGain.gain.setTargetAtTime(tb * 0.022, now, 0.06);
     }
 
     // Hybrid e-motor torque fill whine (Progen P1 GTR)
     if (this.evOsc && this.evGain) {
       const ev = tun.electricWhine * Math.min(1, state.speedKmh / 180) * (0.3 + thr * 0.7);
       this.evOsc.frequency.setTargetAtTime(440 + state.speedKmh * 12, now, 0.05);
-      this.evGain.gain.setTargetAtTime(ev * 0.022, now, 0.06);
+      this.evGain.gain.setTargetAtTime(ev * 0.018, now, 0.06);
     }
 
-    // Passing race rival Doppler audio
-    if (this.rivalOsc && this.rivalGain) {
+    // Passing race rival filtered wind/exhaust Doppler whoosh (NO sawtooth buzz!)
+    if (this.rivalNoiseGain && this.rivalNoiseFilter) {
       const prox = Math.max(0, Math.min(1, state.rivalDoppler || 0));
       const doppler = 1 + Math.max(-0.24, Math.min(0.24, (state.rivalApproachSpeed || 0) * 0.009));
-      this.rivalOsc.frequency.setTargetAtTime(145 * doppler, now, 0.04);
-      this.rivalGain.gain.setTargetAtTime(prox * prox * 0.06, now, 0.06);
+      this.rivalNoiseFilter.frequency.setTargetAtTime(460 * doppler, now, 0.05);
+      this.rivalNoiseGain.gain.setTargetAtTime(prox * prox * 0.085, now, 0.06);
     }
 
-    // Rain ambience bed
     if (this.rainGain) {
       this.rainGain.gain.setTargetAtTime(state.rainIntensity * 0.085, now, 0.25);
     }
 
-    // Tire screech scaled by drift slip angle & hard ABS braking
     if (this.screechGain && this.screechFilter) {
       const screech = Math.max(state.driftSlip, state.braking && state.speedKmh > 65 ? 0.35 : 0);
       this.screechFilter.frequency.setTargetAtTime(1180 + screech * 540, now, 0.04);

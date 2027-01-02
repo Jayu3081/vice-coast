@@ -335,6 +335,7 @@ export function App() {
           onBuyUpgrade={handleBuyUpgrade}
           onRepairCar={() => engineRef.current?.repairCar()}
           onRevEngine={handleGarageRev}
+          onPreviewBrandAudio={(pid) => void engineRef.current?.previewBrandAudio(pid)}
         />
       )}
 

@@ -206,25 +206,31 @@ export class RaceSystem {
     ring.material = this.gateMat;
     ring.parent = this.gateRoot;
 
-    const beam = MeshBuilder.CreateCylinder('cp_beam', { diameter: 11.5, height: 32, tessellation: 16, cap: Mesh.NO_CAP }, scene);
-    beam.position.y = 16;
+    const beam = MeshBuilder.CreateCylinder('cp_beam', { diameter: 13.8, height: 6.2, tessellation: 24, cap: Mesh.NO_CAP }, scene);
+    beam.position.y = 3.1;
     beam.material = this.gateBeaconMat;
+    this.gateBeaconMat.alpha = 0.08;
     beam.parent = this.gateRoot;
 
-    const pillarL = MeshBuilder.CreateBox('cp_pil_l', { width: 0.55, height: 6.5, depth: 0.55 }, scene);
-    pillarL.position.set(-7, 3.25, 0);
+    const pillarL = MeshBuilder.CreateBox('cp_pil_l', { width: 0.42, height: 6.6, depth: 0.42 }, scene);
+    pillarL.position.set(-7, 3.3, 0);
     pillarL.material = this.gateMat;
     pillarL.parent = this.gateRoot;
 
-    const pillarR = MeshBuilder.CreateBox('cp_pil_r', { width: 0.55, height: 6.5, depth: 0.55 }, scene);
-    pillarR.position.set(7, 3.25, 0);
+    const pillarR = MeshBuilder.CreateBox('cp_pil_r', { width: 0.42, height: 6.6, depth: 0.42 }, scene);
+    pillarR.position.set(7, 3.3, 0);
     pillarR.material = this.gateMat;
     pillarR.parent = this.gateRoot;
 
-    const archTop = MeshBuilder.CreateBox('cp_arch', { width: 14.6, height: 0.65, depth: 0.65 }, scene);
-    archTop.position.set(0, 6.5, 0);
+    const archTop = MeshBuilder.CreateBox('cp_arch', { width: 14.8, height: 0.46, depth: 0.56 }, scene);
+    archTop.position.set(0, 6.6, 0);
     archTop.material = this.gateMat;
     archTop.parent = this.gateRoot;
+
+    const archSub = MeshBuilder.CreateBox('cp_arch_sub', { width: 13.4, height: 0.16, depth: 0.2 }, scene);
+    archSub.position.set(0, 5.9, 0);
+    archSub.material = this.gateBeaconMat;
+    archSub.parent = this.gateRoot;
 
     this.gateRoot.setEnabled(false);
   }
@@ -398,21 +404,20 @@ export class RaceSystem {
       return collisions;
     }
 
-    // Look-ahead AI overtaking & dynamic lane selection + 4-substep anti-tunneling collision resolution
-    const SUBSTEPS = 4;
+    // Look-ahead AI overtaking & dynamic lane selection + 8-substep SWEPT anti-tunneling collision resolution
+    const SUBSTEPS = 8;
     const subDt = dt / SUBSTEPS;
     const CIRCLE_R = 0.96; // Exact half-width of a supercar (~1.92m wide)
     const MIN_DIST = CIRCLE_R * 2.0;
 
-    let simPx = playerX;
-    let simPz = playerZ;
+    // Rewind player to start of frame (t) so BOTH player & AI sweep continuously across [t, t+dt] with zero tunneling!
+    let simPx = playerX - playerVx * dt;
+    let simPz = playerZ - playerVz * dt;
     let simPvx = playerVx;
     let simPvz = playerVz;
-    let totalPushX = 0;
-    let totalPushZ = 0;
     let maxImpact: RaceCollisionEvent | null = null;
 
-    // 1. Compute desired overtaking lane offsets once per frame
+    // 1. Compute desired overtaking lane offsets once per frame (measured strictly from road centerline!)
     for (let i = 0; i < this.rivals.length; i++) {
       const r = this.rivals[i];
       const wp = this.activeDef.waypoints[Math.min(r.wpIdx, this.activeDef.waypoints.length - 1)];
@@ -442,15 +447,16 @@ export class RaceSystem {
         const relZ = ob.oz - r.z;
         const ahead = relX * fx + relZ * fz;
         const lateral = relX * segRightX + relZ * segRightZ;
-        if (ahead > -2.5 && ahead < 26 && Math.abs(lateral) < 3.4) {
-          // Shift smoothly into clear adjacent overtaking lane!
-          const dodgeDir = lateral >= 0 ? -1 : 1;
-          const candidate = Math.max(-5.6, Math.min(5.6, lateral + dodgeDir * 4.4));
+        if (ahead > -3.5 && ahead < 30 && Math.abs(lateral) < 3.6) {
+          // Compute obstacle lane strictly relative to road centerline, then pick clear opposite side!
+          const obLane = (ob.ox - prevWp[0]) * segRightX + (ob.oz - prevWp[1]) * segRightZ;
+          const dodgeDir = obLane > 1.2 ? -1 : obLane < -1.2 ? 1 : (lateral >= 0 ? -1 : 1);
+          const candidate = Math.max(-6.2, Math.min(6.2, obLane + dodgeDir * 4.5));
           desiredLane = candidate;
-          r.overtakeTimer = 0.8;
+          r.overtakeTimer = 1.05;
           // Gently check up if very close directly nose-to-tail so AI avoids ramming blindly
-          if (ahead > 0 && ahead < 8.0 && Math.abs(lateral) < 2.25 && ob.ospeed < r.speed + 2) {
-            speedCapMul = Math.min(speedCapMul, 0.72);
+          if (ahead > 0 && ahead < 9.0 && Math.abs(lateral) < 2.35 && ob.ospeed < r.speed + 2) {
+            speedCapMul = Math.min(speedCapMul, 0.68);
           }
         }
       }
@@ -460,7 +466,7 @@ export class RaceSystem {
       } else {
         desiredLane = r.laneOffset;
       }
-      r.dynamicLaneOffset += (desiredLane - r.dynamicLaneOffset) * Math.min(1, dt * 3.8);
+      r.dynamicLaneOffset += (desiredLane - r.dynamicLaneOffset) * Math.min(1, dt * 4.2);
 
       const tx = wp[0] + segRightX * r.dynamicLaneOffset;
       const tz = wp[1] + segRightZ * r.dynamicLaneOffset;
@@ -484,13 +490,15 @@ export class RaceSystem {
       r.vz = Math.cos(r.yaw) * r.speed;
     }
 
-    // 2. Integrate movement & resolve multi-circle collisions across 4 substeps (anti-tunneling)
+    // 2. Integrate BOTH player & rivals in lockstep across 8 swept substeps (anti-tunneling)
     const pRightX = Math.cos(playerYaw);
     const pRightZ = -Math.sin(playerYaw);
     const pFwdX = Math.sin(playerYaw);
     const pFwdZ = Math.cos(playerYaw);
 
     for (let s = 0; s < SUBSTEPS; s++) {
+      simPx += simPvx * subDt;
+      simPz += simPvz * subDt;
       for (const r of this.rivals) {
         r.x += r.vx * subDt;
         r.z += r.vz * subDt;
@@ -577,8 +585,6 @@ export class RaceSystem {
           const rShare = 0.46;
           simPx += bnx * bestOverlap * pShare;
           simPz += bnz * bestOverlap * pShare;
-          totalPushX += bnx * bestOverlap * pShare;
-          totalPushZ += bnz * bestOverlap * pShare;
           r.x -= bnx * bestOverlap * rShare;
           r.z -= bnz * bestOverlap * rShare;
 
@@ -588,16 +594,17 @@ export class RaceSystem {
           let impactSpd = 0;
           if (relNormal < 0) {
             impactSpd = -relNormal;
-            const restitution = 0.42;
-            const impulse = -(1 + restitution) * relNormal * 0.52;
-            simPvx += bnx * impulse;
-            simPvz += bnz * impulse;
-            r.vx -= bnx * impulse;
-            r.vz -= bnz * impulse;
+            const restitution = 0.36;
+            const impulse = -(1 + restitution) * relNormal * 0.5;
+            const clampedImp = Math.min(24, impulse);
+            simPvx += bnx * clampedImp;
+            simPvz += bnz * clampedImp;
+            r.vx -= bnx * clampedImp;
+            r.vz -= bnz * clampedImp;
             r.speed = Math.max(0, r.vx * Math.sin(r.yaw) + r.vz * Math.cos(r.yaw));
             // Slight lateral nudge on rival steering away from contact
-            r.dynamicLaneOffset = Math.max(-5.6, Math.min(5.6, r.dynamicLaneOffset - bnx * 1.4));
-            r.overtakeTimer = 0.9;
+            r.dynamicLaneOffset = Math.max(-6.2, Math.min(6.2, r.dynamicLaneOffset - bnx * 1.4));
+            r.overtakeTimer = 1.05;
           } else {
             // Side-to-side scrape pushing
             impactSpd = Math.max(2.8, Math.hypot(rvx, rvz) * 0.45);
@@ -610,8 +617,8 @@ export class RaceSystem {
 
           if (!maxImpact || impactSpd > maxImpact.impactSpeedMs) {
             maxImpact = {
-              pushX: totalPushX,
-              pushZ: totalPushZ,
+              pushX: 0,
+              pushZ: 0,
               dvx: simPvx - playerVx,
               dvz: simPvz - playerVz,
               impactSpeedMs: impactSpd,
@@ -628,10 +635,10 @@ export class RaceSystem {
     }
 
     if (maxImpact) {
-      maxImpact.pushX = totalPushX;
-      maxImpact.pushZ = totalPushZ;
-      maxImpact.dvx = simPvx - playerVx;
-      maxImpact.dvz = simPvz - playerVz;
+      maxImpact.pushX = Math.max(-2.4, Math.min(2.4, simPx - playerX));
+      maxImpact.pushZ = Math.max(-2.4, Math.min(2.4, simPz - playerZ));
+      maxImpact.dvx = Math.max(-26, Math.min(26, simPvx - playerVx));
+      maxImpact.dvz = Math.max(-26, Math.min(26, simPvz - playerVz));
       collisions.push(maxImpact);
     }
 

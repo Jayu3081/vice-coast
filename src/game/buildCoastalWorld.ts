@@ -366,26 +366,53 @@ export async function buildCoastalWorld(
   roadMat.useMetallnessFromMetallicTextureBlue = false;
   roadMat.environmentIntensity = 1.0;
 
-  const swAlbedo = new Texture(assetUrl('/assets/textures/sidewalk/albedo.jpg'), scene);
-  swAlbedo.uScale = 2.6;
-  swAlbedo.vScale = 96;
-  const swNorm = new Texture(assetUrl('/assets/textures/sidewalk/normal.jpg'), scene);
-  swNorm.uScale = 2.6;
-  swNorm.vScale = 96;
-  swNorm.level = 1.45;
-  const swRough = new Texture(assetUrl('/assets/textures/sidewalk/rough.jpg'), scene);
-  swRough.uScale = 2.6;
-  swRough.vScale = 96;
-  const sidewalkMat = new PBRMaterial('sidewalk_hex', scene);
+  const swAlbedo = new Texture(
+    assetUrl(isMobile ? '/assets/textures/sidewalk/albedo.jpg' : '/assets/textures/env_hd/paver_albedo.jpg'),
+    scene
+  );
+  swAlbedo.uScale = isMobile ? 2.6 : 4.2;
+  swAlbedo.vScale = isMobile ? 96 : 120;
+  swAlbedo.anisotropicFilteringLevel = isMobile ? 4 : 16;
+  const swNorm = new Texture(
+    assetUrl(isMobile ? '/assets/textures/sidewalk/normal.jpg' : '/assets/textures/env_hd/paver_normal.jpg'),
+    scene
+  );
+  swNorm.uScale = swAlbedo.uScale;
+  swNorm.vScale = swAlbedo.vScale;
+  swNorm.level = isMobile ? 1.45 : 1.25;
+  const swRough = new Texture(
+    assetUrl(isMobile ? '/assets/textures/sidewalk/rough.jpg' : '/assets/textures/env_hd/paver_rough.jpg'),
+    scene
+  );
+  swRough.uScale = swAlbedo.uScale;
+  swRough.vScale = swAlbedo.vScale;
+  const sidewalkMat = new PBRMaterial('sidewalk_limestone', scene);
   sidewalkMat.albedoTexture = swAlbedo;
   sidewalkMat.bumpTexture = swNorm;
   sidewalkMat.metallicTexture = swRough;
   sidewalkMat.useRoughnessFromMetallicTextureAlpha = false;
   sidewalkMat.useRoughnessFromMetallicTextureGreen = true;
   sidewalkMat.useMetallnessFromMetallicTextureBlue = false;
-  sidewalkMat.roughness = 0.88;
-  sidewalkMat.metallic = 0.03;
-  sidewalkMat.albedoColor = new Color3(0.68, 0.66, 0.63);
+  sidewalkMat.roughness = 0.82;
+  sidewalkMat.metallic = 0.04;
+  sidewalkMat.albedoColor = new Color3(0.54, 0.52, 0.50);
+
+  // Shared Ground Contact-AO shadow skirt material so every tower sits firmly grounded on pavement
+  const buildingAoTex = new Texture(assetUrl('/assets/textures/env_hd/building_ao.png'), scene);
+  buildingAoTex.hasAlpha = true;
+  const buildingAoMat = new PBRMaterial('building_contact_ao', scene);
+  buildingAoMat.albedoTexture = buildingAoTex;
+  buildingAoMat.useAlphaFromAlbedoTexture = true;
+  buildingAoMat.unlit = true;
+  buildingAoMat.alpha = 0.78;
+  buildingAoMat.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHABLEND;
+  buildingAoMat.backFaceCulling = false;
+
+  // Sleek anodized bronze/champagne mullion trim (replaces chunky neon yellow lines on stepped towers!)
+  const bronzeFinMat = new PBRMaterial('arch_bronze_fin', scene);
+  bronzeFinMat.albedoColor = new Color3(0.56, 0.46, 0.34);
+  bronzeFinMat.metallic = 0.88;
+  bronzeFinMat.roughness = 0.24;
 
   const curbAlbedo = new Texture(assetUrl('/assets/textures/curb/albedo.jpg'), scene);
   curbAlbedo.uScale = 4;
@@ -1223,7 +1250,14 @@ export async function buildCoastalWorld(
         ? whiteConcreteMat
         : darkTrimMat;
 
-    // 1. Stepped Podium + Recessed Illuminated Lobby + Colonnade Pillars + Entrance Marquee
+    // 1. Stepped Podium + Ground Contact-AO Shadow Skirt + Recessed Illuminated Lobby + Colonnade Pillars + Entrance Marquee
+    if (!isMobile) {
+      const aoSkirt = MeshBuilder.CreateGround(`ao_${id}`, { width: w + 8.5, height: d + 8.5 }, scene);
+      aoSkirt.position.y = 0.035;
+      aoSkirt.parent = tRoot;
+      aoSkirt.material = buildingAoMat;
+      aoSkirt.isPickable = false;
+    }
     const podiumH = style === 'art-deco-hotel' ? 6.2 : 9.2;
     const podium = MeshBuilder.CreateBox(`podium_${id}`, { width: w, height: podiumH, depth: d }, scene);
     podium.position.y = podiumH / 2;
@@ -1374,18 +1408,24 @@ export async function buildCoastalWorld(
         }
       }
     } else if (style === 'stepped-glass') {
-      // Dramatic vertical LED light blades rising up corner edges (image_2!)
-      for (const sz of [-1, 1]) {
-        const bladeLed = MeshBuilder.CreateBox(`vled_${id}_${sz}`, { width: 0.45, height: shaftH * 0.92, depth: 0.45 }, scene);
-        bladeLed.position.set(shaftW * 0.5 + 0.16, podiumH + shaftH * 0.48, sz * (shaftD * 0.44));
-        bladeLed.parent = tRoot;
-        bladeLed.material = nMat;
+      // Sleek anodized bronze/champagne architectural corner fins (replaces chunky flat yellow strips!)
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const fin = MeshBuilder.CreateBox(`vfin_sg_${id}_${sx}_${sz}`, { width: 0.72, height: shaftH * 0.98, depth: 0.72 }, scene);
+          fin.position.set(sx * (shaftW * 0.5 + 0.08), podiumH + shaftH * 0.49, sz * (shaftD * 0.48));
+          fin.parent = tRoot;
+          fin.material = bronzeFinMat;
+        }
       }
-      // Illuminated horizontal sky-lobby band mid-height
-      const skyBand = MeshBuilder.CreateBox(`skyb_${id}`, { width: shaftW + 0.8, height: 1.2, depth: shaftD + 0.8 }, scene);
+      // Subtle recessed glass sky-lobby deck mid-height with razor-thin architectural LED reveal
+      const skyBand = MeshBuilder.CreateBox(`skyb_${id}`, { width: shaftW + 0.55, height: 2.8, depth: shaftD + 0.55 }, scene);
       skyBand.position.y = podiumH + shaftH * 0.56;
       skyBand.parent = tRoot;
-      skyBand.material = nMat;
+      skyBand.material = balconyGlassMat;
+      const skyLed = MeshBuilder.CreateBox(`skyl_${id}`, { width: shaftW + 0.72, height: 0.24, depth: shaftD + 0.72 }, scene);
+      skyLed.position.y = podiumH + shaftH * 0.56 - 1.45;
+      skyLed.parent = tRoot;
+      skyLed.material = nMat;
     }
 
     // 3. Stepped Crown, Mechanical Penthouse, Rooftop Neon Cube & Aviation Spires
@@ -2169,6 +2209,166 @@ export async function buildCoastalWorld(
       placeClone(trashPrefab, ch, `trash_${dz.id}_${sz}`, 14.3, 0.2, sz + 11, 0, 1.0, false);
       if (sz === -26 || sz === 10 || sz === 100 || sz === 270) {
         placeClone(hydrantPrefab, ch, `hydrant_${dz.id}_${sz}`, -10.0, 0.18, sz - 4, Math.PI / 2, 1.0, false);
+      }
+    }
+  }
+
+  // Signature Miami Beach Coastal Promenade, Lifeguard Towers, Beach Umbrellas & Glass Bus Shelters
+  if (!isMobile) {
+    const promChunk = registerChunk('ocean_promenade', 26, 20, 480, true);
+    const makePastel = (name: string, hex: string) => {
+      const m = new PBRMaterial(name, scene);
+      m.albedoColor = Color3.FromHexString(hex);
+      m.roughness = 0.62;
+      m.metallic = 0.08;
+      return m;
+    };
+    const lgMats = [
+      makePastel('lg_coral', '#f47b7b'),
+      makePastel('lg_mint', '#5bd6b8'),
+      makePastel('lg_aqua', '#3cc6e8'),
+      makePastel('lg_sun', '#f6b94e'),
+    ];
+    const umbWhite = makePastel('umb_white', '#f5f2eb');
+    const woodPost = makePastel('lg_wood', '#c8b498');
+
+    // Low weathered limestone seawall coping along Oceanfront promenade (skip bridge cross streets!)
+    for (const segZ of [[-260, -196], [-164, -18], [18, 202], [238, 340]]) {
+      const len = segZ[1] - segZ[0];
+      const midZ = (segZ[0] + segZ[1]) * 0.5;
+      const wall = MeshBuilder.CreateBox(`seawall_${midZ}`, { width: 0.72, height: 0.78, depth: len }, scene);
+      wall.position.set(17.8, 0.39, midZ);
+      wall.parent = promChunk;
+      wall.material = curbMat;
+      wall.receiveShadows = true;
+      const cap = MeshBuilder.CreateBox(`seawall_cap_${midZ}`, { width: 0.96, height: 0.14, depth: len }, scene);
+      cap.position.set(17.8, 0.84, midZ);
+      cap.parent = promChunk;
+      cap.material = sidewalkMat;
+    }
+
+    const buoyMat = makePastel('lg_buoy_red', '#e11d48');
+    // 4 detailed pastel Miami Beach wooden lifeguard towers on stilts!
+    const lgZ = [-120, -48, 66, 152];
+    lgZ.forEach((z, idx) => {
+      const mat = lgMats[idx % lgMats.length];
+      const lt = new TransformNode(`lifeguard_${idx}`, scene);
+      lt.parent = promChunk;
+      lt.position.set(28.5, -0.32, z);
+      // 4 sturdy timber stilts + cross bracing
+      for (const sx of [-1.25, 1.25]) {
+        for (const sz of [-1.25, 1.25]) {
+          const leg = MeshBuilder.CreateBox(`lg_leg_${idx}_${sx}_${sz}`, { width: 0.22, height: 2.35, depth: 0.22 }, scene);
+          leg.position.set(sx, 1.17, sz);
+          leg.parent = lt;
+          leg.material = woodPost;
+        }
+      }
+      // Elevated wooden deck + wraparound safety porch railings
+      const deck = MeshBuilder.CreateBox(`lg_deck_${idx}`, { width: 3.6, height: 0.2, depth: 4.0 }, scene);
+      deck.position.set(0, 2.35, 0);
+      deck.parent = lt;
+      deck.material = woodPost;
+      for (const rz of [-1.92, 1.92]) {
+        const rail = MeshBuilder.CreateBox(`lg_rail_${idx}_${rz}`, { width: 3.6, height: 0.1, depth: 0.1 }, scene);
+        rail.position.set(0, 3.15, rz);
+        rail.parent = lt;
+        rail.material = umbWhite;
+        for (const px of [-1.72, 0, 1.72]) {
+          const p = MeshBuilder.CreateBox(`lg_rp_${idx}_${rz}_${px}`, { width: 0.1, height: 0.85, depth: 0.1 }, scene);
+          p.position.set(px, 2.75, rz);
+          p.parent = lt;
+          p.material = umbWhite;
+        }
+      }
+      // Booth + recessed dark tinted observation window band + white window trim
+      const booth = MeshBuilder.CreateBox(`lg_booth_${idx}`, { width: 2.3, height: 2.15, depth: 2.3 }, scene);
+      booth.position.set(0, 3.52, 0);
+      booth.parent = lt;
+      booth.material = mat;
+      const winBand = MeshBuilder.CreateBox(`lg_win_${idx}`, { width: 2.36, height: 0.72, depth: 2.36 }, scene);
+      winBand.position.set(0, 3.85, 0);
+      winBand.parent = lt;
+      winBand.material = darkTrimMat;
+      const sill = MeshBuilder.CreateBox(`lg_sill_${idx}`, { width: 2.48, height: 0.08, depth: 2.48 }, scene);
+      sill.position.set(0, 3.48, 0);
+      sill.parent = lt;
+      sill.material = umbWhite;
+      // Painted overhanging pitched roof
+      const roof = MeshBuilder.CreateBox(`lg_roof_${idx}`, { width: 3.35, height: 0.22, depth: 3.35 }, scene);
+      roof.position.set(0, 4.7, 0);
+      roof.rotation.z = -0.15;
+      roof.parent = lt;
+      roof.material = umbWhite;
+      // Classic red rescue buoy ring mounted on front-west railing
+      const buoy = MeshBuilder.CreateTorus(`lg_buoy_${idx}`, { diameter: 0.62, thickness: 0.14, tessellation: 12 }, scene);
+      buoy.position.set(-1.18, 2.95, -1.96);
+      buoy.rotation.x = Math.PI / 2;
+      buoy.parent = lt;
+      buoy.material = buoyMat;
+      // Properly anchored wooden stairs running seamlessly from deck edge (-1.75, 2.32) down into sand (-3.95, -0.05)
+      const stairLen = 3.25;
+      const stairAngle = Math.atan2(2.37, 2.2);
+      const stair = MeshBuilder.CreateBox(`lg_stair_${idx}`, { width: 0.16, height: stairLen, depth: 1.05 }, scene);
+      stair.position.set(-2.85, 1.15, 0);
+      stair.rotation.z = -(Math.PI * 0.5 - stairAngle);
+      stair.parent = lt;
+      stair.material = woodPost;
+      for (const sz of [-0.52, 0.52]) {
+        const stringer = MeshBuilder.CreateBox(`lg_str_${idx}_${sz}`, { width: 0.22, height: stairLen + 0.1, depth: 0.1 }, scene);
+        stringer.position.set(-2.85, 1.22, sz);
+        stringer.rotation.z = -(Math.PI * 0.5 - stairAngle);
+        stringer.parent = lt;
+        stringer.material = umbWhite;
+      }
+    });
+
+    // Colorful beach umbrellas along sand
+    for (let uz = -150; uz <= 185; uz += 28) {
+      if (Math.abs(uz) < 18) continue;
+      const bx = 25.5 + ((Math.abs(uz) % 13) * 0.45);
+      const pole = MeshBuilder.CreateCylinder(`umb_p_${uz}`, { diameter: 0.08, height: 2.3, tessellation: 6 }, scene);
+      pole.position.set(bx, 0.9, uz);
+      pole.parent = promChunk;
+      pole.material = woodPost;
+      const canopy = MeshBuilder.CreateCylinder(`umb_c_${uz}`, { diameterTop: 0.1, diameterBottom: 2.8, height: 0.55, tessellation: 8 }, scene);
+      canopy.position.set(bx, 2.05, uz);
+      canopy.parent = promChunk;
+      canopy.material = lgMats[Math.abs(uz) % lgMats.length];
+    }
+
+    // Modern sleek glass-and-steel transit bus shelters along West sidewalk of Oceanfront Blvd
+    for (const bsZ of [-72, 24, 128]) {
+      const sh = new TransformNode(`bus_shelter_${bsZ}`, scene);
+      sh.parent = promChunk;
+      sh.position.set(-13.8, 0.18, bsZ);
+      const back = MeshBuilder.CreateBox(`bs_back_${bsZ}`, { width: 0.12, height: 2.65, depth: 5.2 }, scene);
+      back.position.set(-1.1, 1.32, 0);
+      back.parent = sh;
+      back.material = balconyGlassMat;
+      const roof = MeshBuilder.CreateBox(`bs_roof_${bsZ}`, { width: 2.45, height: 0.16, depth: 5.6 }, scene);
+      roof.position.set(-0.05, 2.68, 0);
+      roof.parent = sh;
+      roof.material = bronzeFinMat;
+      for (const pz of [-2.45, 2.45]) {
+        const post = MeshBuilder.CreateBox(`bs_post_${bsZ}_${pz}`, { width: 0.14, height: 2.65, depth: 0.14 }, scene);
+        post.position.set(-1.1, 1.32, pz);
+        post.parent = sh;
+        post.material = darkTrimMat;
+      }
+      const ad = MeshBuilder.CreateBox(`bs_ad_${bsZ}`, { width: 0.18, height: 1.9, depth: 1.15 }, scene);
+      ad.position.set(-0.85, 1.15, 2.45);
+      ad.parent = sh;
+      ad.material = warmSconceSharedMat;
+    }
+
+    // Sleek weathered-concrete bridge approach cheek-walls (blends cleanly into bridge parapet curb!)
+    for (const bz of [-180, 0, 220]) {
+      for (const side of [-1, 1]) {
+        const pier = MeshBuilder.CreateBox(`bridge_abut_${bz}_${side}`, { width: 3.4, height: 1.25, depth: 0.9 }, scene);
+        pier.position.set(13.6, 0.55, bz + side * 7.8);
+        pier.parent = promChunk;
+        pier.material = curbMat;
       }
     }
   }
