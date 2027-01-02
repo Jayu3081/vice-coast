@@ -205,7 +205,9 @@ export class ViceCoastEngine {
     this.emitSnapshot(false);
 
     const cfg = GRAPHICS_PRESETS[quality];
-    const forceWebGL2 = new URLSearchParams(window.location.search).get('backend') === 'webgl2';
+    const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (/Macintosh/i.test(navigator.userAgent || '') && (navigator.maxTouchPoints || 0) > 1);
+    const isMobileEngine = this.deviceMode === 'mobile' || isIOS || /Android/i.test(navigator.userAgent || '');
+    const forceWebGL2 = isMobileEngine || new URLSearchParams(window.location.search).get('backend') === 'webgl2';
     let initializedWebGPU = false;
 
     if (!forceWebGL2 && typeof navigator !== 'undefined' && 'gpu' in navigator) {
@@ -215,7 +217,7 @@ export class ViceCoastEngine {
           const wgpu = new WebGPUEngine(this.canvas, {
             antialias: quality !== 'low',
             adaptToDeviceRatio: true,
-            powerPreference: this.deviceMode === 'mobile' ? 'default' : 'high-performance',
+            powerPreference: 'high-performance',
           });
           await wgpu.initAsync();
           this.engine = wgpu;
@@ -229,11 +231,11 @@ export class ViceCoastEngine {
     }
 
     if (!initializedWebGPU) {
-      const glEngine = new Engine(this.canvas, quality !== 'low', {
-        preserveDrawingBuffer: true,
-        stencil: true,
-        antialias: quality !== 'low',
-        powerPreference: this.deviceMode === 'mobile' ? 'default' : 'high-performance',
+      const glEngine = new Engine(this.canvas, !isMobileEngine && quality !== 'low', {
+        preserveDrawingBuffer: false,
+        stencil: !isMobileEngine,
+        antialias: !isMobileEngine && quality !== 'low',
+        powerPreference: isMobileEngine ? 'default' : 'high-performance',
         failIfMajorPerformanceCaveat: false,
       });
       this.engine = glEngine;
@@ -261,7 +263,7 @@ export class ViceCoastEngine {
     this.sunLight = new DirectionalLight('sun_dir', new Vector3(-0.48, -0.78, 0.38).normalize(), this.scene);
     this.sunLight.position = new Vector3(45, 70, -40);
     this.shadowSizeActive = this.resolveShadowSize();
-    this.shadowGen = new ShadowGenerator(this.shadowSizeActive, this.sunLight);
+    this.shadowGen = new ShadowGenerator(isMobileEngine ? Math.min(512, this.shadowSizeActive) : this.shadowSizeActive, this.sunLight);
     this.shadowGen.usePercentageCloserFiltering = true;
     this.shadowGen.filteringQuality =
       cfg.shadowQuality === 'high'
@@ -301,21 +303,22 @@ export class ViceCoastEngine {
 
     this.scene.activeCamera = this.orbitCam;
 
-    this.pipeline = new DefaultRenderingPipeline('vice_pipeline', true, this.scene, [
+    // Disable FP16 HDR & MSAA offscreen renderbuffers on mobile/iOS Safari (cuts post-FX VRAM ~4x!)
+    this.pipeline = new DefaultRenderingPipeline('vice_pipeline', !isMobileEngine, this.scene, [
       this.chaseCam,
       this.cockpitCam,
       this.orbitCam,
       this.qaCam,
     ]);
-    this.pipeline.samples = cfg.msaaSamples;
+    this.pipeline.samples = isMobileEngine ? 1 : cfg.msaaSamples;
     this.pipeline.fxaaEnabled = cfg.fxaaEnabled;
-    this.pipeline.bloomEnabled = cfg.bloomEnabled;
+    this.pipeline.bloomEnabled = !isMobileEngine && cfg.bloomEnabled;
     this.pipeline.bloomKernel = 48;
     this.pipeline.bloomScale = 0.5;
     this.pipeline.imageProcessingEnabled = true;
     this.pipeline.imageProcessing.toneMappingEnabled = true;
     this.pipeline.imageProcessing.toneMappingType = 1;
-    this.pipeline.sharpenEnabled = cfg.sharpenEnabled;
+    this.pipeline.sharpenEnabled = !isMobileEngine && cfg.sharpenEnabled;
     this.pipeline.sharpen.edgeAmount = 0.22;
 
     this.updateLoad(24, 'Building Vice Coast open-world metropolis...');
@@ -324,7 +327,8 @@ export class ViceCoastEngine {
       this.sunLight,
       this.shadowGen,
       ENV_PRESETS[this.currentEnv],
-      (msg) => this.updateLoad(Math.min(58, this.loadProgress + 7), msg)
+      (msg) => this.updateLoad(Math.min(58, this.loadProgress + 7), msg),
+      isMobileEngine
     );
     this.frozenStaticMeshes = this.world.frozenStaticMeshes;
 
@@ -447,16 +451,17 @@ export class ViceCoastEngine {
       if (cam) cam.maxZ = safeFar;
     }
 
-    // Update post-processing pipeline (MSAA / FXAA / Bloom / Sharpen)
+    // Update post-processing pipeline (keep mobile/iOS off MSAA/bloom RTTs to stay safely under Safari Jetsam limit)
+    const isMob = this.deviceMode === 'mobile' || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '');
     if (this.pipeline) {
-      this.pipeline.samples = cfg.msaaSamples;
+      this.pipeline.samples = isMob ? 1 : cfg.msaaSamples;
       this.pipeline.fxaaEnabled = cfg.fxaaEnabled;
-      this.pipeline.bloomEnabled = cfg.bloomEnabled;
-      this.pipeline.sharpenEnabled = cfg.sharpenEnabled;
+      this.pipeline.bloomEnabled = !isMob && cfg.bloomEnabled;
+      this.pipeline.sharpenEnabled = !isMob && cfg.sharpenEnabled;
     }
 
-    // Update directional shadows (resolution, quality, enable, refresh cadence)
-    const desiredShadowSize = this.resolveShadowSize();
+    // Update directional shadows (cap mobile/iOS shadow map at 512px for Safari Jetsam VRAM safety!)
+    const desiredShadowSize = isMob ? Math.min(512, this.resolveShadowSize()) : this.resolveShadowSize();
     this.sunLight.shadowEnabled = cfg.shadowEnabled;
     if (this.shadowGen) {
       const shadowMap = this.shadowGen.getShadowMap();
@@ -725,7 +730,8 @@ export class ViceCoastEngine {
     const cached = this.hdriCache.get(id);
     if (cached) return cached;
     const preset = ENV_PRESETS[id];
-    const tex = new HDRCubeTexture(preset.hdri, this.scene, 256, false, true, false, true);
+    const isMob = this.deviceMode === 'mobile' || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '');
+    const tex = new HDRCubeTexture(preset.hdri, this.scene, isMob ? 128 : 256, false, !isMob, false, true);
     await new Promise<void>((resolve) => {
       const done = () => resolve();
       tex.onLoadObservable.addOnce(done);

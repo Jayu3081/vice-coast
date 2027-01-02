@@ -47,7 +47,7 @@ export interface CoastalWorldHandle {
   roadMat: PBRMaterial;
   wetOverlayMat: PBRMaterial;
   wetOverlayMesh: Mesh;
-  mirrorTexture: MirrorTexture;
+  mirrorTexture: MirrorTexture | null;
   neonMaterials: Array<{ mat: PBRMaterial; baseColor: Color3; mult: number }>;
   facadeMaterials: PBRMaterial[];
   lampGlassMaterials: PBRMaterial[];
@@ -292,10 +292,12 @@ export async function buildCoastalWorld(
   sunLight: DirectionalLight,
   shadowGen: ShadowGenerator,
   initialEnv: EnvPreset,
-  onProgress?: (msg: string) => void
+  onProgress?: (msg: string) => void,
+  isMobile = false
 ): Promise<CoastalWorldHandle> {
   const neonMaterials: Array<{ mat: PBRMaterial; baseColor: Color3; mult: number }> = [];
   const facadeMaterials: PBRMaterial[] = [];
+  const facadeMatCache = new Map<string, PBRMaterial>();
   const lampGlassMaterials: PBRMaterial[] = [];
   const lampLights: PointLight[] = [];
   const palmNodes: Array<{ node: TransformNode; baseRotZ: number; baseRotX: number; phase: number; speed: number }> = [];
@@ -561,9 +563,13 @@ export async function buildCoastalWorld(
 
   // ---------------- 4. Connected Road Network, Elevated Bridges & Wet-Road Mirror ----------------
   onProgress?.('Building connected roads, 3 arched bridges & runway...');
-  const cloneRoadMat = (name: string, length: number, width: number): PBRMaterial => {
-    const m = roadMat.clone(name);
-    const repeat = Math.max(1, Math.round(length / Math.max(10, width)));
+  const roadMatCache = new Map<number, PBRMaterial>();
+  const cloneRoadMat = (_name: string, length: number, width: number): PBRMaterial => {
+    const rawRep = Math.max(1, Math.round(length / Math.max(10, width)));
+    const repeat = rawRep <= 3 ? rawRep : rawRep <= 8 ? Math.round(rawRep / 2) * 2 : Math.round(rawRep / 4) * 4;
+    const cached = roadMatCache.get(repeat);
+    if (cached) return cached;
+    const m = roadMat.clone(`road_shared_${repeat}`);
     if (m.albedoTexture instanceof Texture) {
       const t = m.albedoTexture.clone();
       t.uScale = 1;
@@ -582,6 +588,7 @@ export async function buildCoastalWorld(
       t.vScale = repeat;
       m.metallicTexture = t;
     }
+    roadMatCache.set(repeat, m);
     return m;
   };
 
@@ -965,14 +972,18 @@ export async function buildCoastalWorld(
     }
   }
 
-  // Real-time planar wet-road MirrorTexture reflection layer on hero Beachfront Highway
+  // Real-time planar wet-road MirrorTexture reflection layer (desktop only to prevent iOS Safari WebContent OOM!)
   const wetOverlayMesh = MeshBuilder.CreateGround('wet_road_mirror', { width: 18, height: 840, subdivisions: 1 }, scene);
   wetOverlayMesh.position.set(0, 0.018, 0);
   wetOverlayMesh.receiveShadows = true;
-  const mirrorTexture = new MirrorTexture('wet_road_mirror_tex', 512, scene, true);
-  mirrorTexture.mirrorPlane = new Plane(0, -1, 0, 0);
-  mirrorTexture.level = 0.92;
-  mirrorTexture.adaptiveBlurKernel = 8;
+  const mirrorTexture: MirrorTexture | null = isMobile
+    ? null
+    : new MirrorTexture('wet_road_mirror_tex', 512, scene, true);
+  if (mirrorTexture) {
+    mirrorTexture.mirrorPlane = new Plane(0, -1, 0, 0);
+    mirrorTexture.level = 0.92;
+    mirrorTexture.adaptiveBlurKernel = 8;
+  }
 
   const puddleMask = new Texture(assetUrl('/assets/textures/asphalt/puddle_mask.png'), scene);
   puddleMask.uScale = 2.4;
@@ -981,17 +992,20 @@ export async function buildCoastalWorld(
 
   const wetOverlayMat = new PBRMaterial('wet_road_overlay', scene);
   wetOverlayMat.albedoColor = new Color3(0.02, 0.025, 0.035);
-  wetOverlayMat.reflectionTexture = mirrorTexture;
+  if (mirrorTexture) {
+    wetOverlayMat.reflectionTexture = mirrorTexture;
+    wetOverlayMat.emissiveTexture = mirrorTexture;
+  }
   wetOverlayMat.metallic = 0.15;
   wetOverlayMat.roughness = 0.04;
   wetOverlayMat.opacityTexture = puddleMask;
   wetOverlayMat.alpha = 0.0;
   wetOverlayMat.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHABLEND;
   wetOverlayMat.environmentIntensity = 1.6;
-  wetOverlayMat.emissiveTexture = mirrorTexture;
   wetOverlayMat.emissiveIntensity = 0.0;
   wetOverlayMesh.material = wetOverlayMat;
   wetOverlayMesh.isPickable = false;
+  if (isMobile) wetOverlayMesh.setEnabled(false);
 
   // Crosswalks along Beachfront Blvd
   const cwTex = new Texture(assetUrl('/assets/textures/asphalt/crosswalk.png'), scene);
@@ -1153,20 +1167,28 @@ export async function buildCoastalWorld(
     awning.parent = tRoot;
     awning.material = darkTrimMat;
 
-    // Cloned UV-scaled ambientCG facade
-    const baseMat = facadeMats[facadeIdx % facadeMats.length].clone(`fac_${id}`);
-    const uRep = Math.max(1, Math.round(d / 12));
-    const vRep = Math.max(2, Math.round(h / 18));
-    for (const texProp of ['albedoTexture', 'bumpTexture', 'metallicTexture', 'emissiveTexture'] as const) {
-      const orig = baseMat[texProp];
-      if (orig instanceof Texture) {
-        const c = orig.clone();
-        c.uScale = uRep;
-        c.vScale = vRep;
-        baseMat[texProp] = c;
+    // Cached UV-bucketed ambientCG facade (eliminates ~300+ duplicate texture handles on iOS Safari!)
+    const fIdx = facadeIdx % facadeMats.length;
+    const rawU = Math.max(1, Math.round(d / 12));
+    const rawV = Math.max(2, Math.round(h / 18));
+    const uRep = rawU <= 3 ? rawU : Math.round(rawU / 2) * 2;
+    const vRep = rawV <= 5 ? rawV : Math.round(rawV / 3) * 3;
+    const fKey = `${fIdx}_${uRep}_${vRep}`;
+    let baseMat = facadeMatCache.get(fKey);
+    if (!baseMat) {
+      baseMat = facadeMats[fIdx].clone(`fac_${fKey}`);
+      for (const texProp of ['albedoTexture', 'bumpTexture', 'metallicTexture', 'emissiveTexture'] as const) {
+        const orig = baseMat[texProp];
+        if (orig instanceof Texture) {
+          const c = orig.clone();
+          c.uScale = uRep;
+          c.vScale = vRep;
+          baseMat[texProp] = c;
+        }
       }
+      facadeMatCache.set(fKey, baseMat);
+      facadeMaterials.push(baseMat);
     }
-    facadeMaterials.push(baseMat);
 
     const shaftH = h - podiumH;
     const shaft = MeshBuilder.CreateBox(`shaft_${id}`, { width: w * 0.86, height: shaftH, depth: d * 0.88 }, scene);
@@ -1701,16 +1723,32 @@ export async function buildCoastalWorld(
     }
   };
 
-  const [palmA, palmB, lampHead, benchPrefab, hydrantPrefab, trashPrefab, planterPrefab, fernPrefab] = await Promise.all([
-    loadNormalized(assetUrl('/assets/models/'), 'palm_tree.glb', 11.4),
-    loadNormalized(assetUrl('/assets/models/'), 'coconut_palm.glb', 12.6),
-    loadNormalized(assetUrl('/assets/models/street_lamp_02/'), 'street_lamp_02.gltf', 0.92),
-    loadNormalized(assetUrl('/assets/models/modular_street_seating/'), 'modular_street_seating.gltf', 0.85, ['connector_', 'seat_bench', 'legs_single', 'arm_rest_02']),
-    loadNormalized(assetUrl('/assets/models/fire_hydrant/'), 'fire_hydrant.gltf', 0.88, ['_aged']),
-    loadNormalized(assetUrl('/assets/models/metal_trash_can/'), 'metal_trash_can.gltf', 0.95, ['_rust']),
-    loadNormalized(assetUrl('/assets/models/planter_box_01/'), 'planter_box_01.gltf', 0.62),
-    loadNormalized(assetUrl('/assets/models/fern_02/'), 'fern_02.gltf', 0.72),
-  ]);
+  let palmA: TransformNode | null = null;
+  let palmB: TransformNode | null = null;
+  let lampHead: TransformNode | null = null;
+  let benchPrefab: TransformNode | null = null;
+  let hydrantPrefab: TransformNode | null = null;
+  let trashPrefab: TransformNode | null = null;
+  let planterPrefab: TransformNode | null = null;
+  let fernPrefab: TransformNode | null = null;
+
+  if (isMobile) {
+    // Load sequentially on mobile to minimize peak decode RAM & skip 21MB of tiny street clutter on iOS Safari!
+    palmA = await loadNormalized(assetUrl('/assets/models/'), 'palm_tree.glb', 11.4);
+    palmB = await loadNormalized(assetUrl('/assets/models/'), 'coconut_palm.glb', 12.6);
+    lampHead = await loadNormalized(assetUrl('/assets/models/street_lamp_02/'), 'street_lamp_02.gltf', 0.92);
+  } else {
+    [palmA, palmB, lampHead, benchPrefab, hydrantPrefab, trashPrefab, planterPrefab, fernPrefab] = await Promise.all([
+      loadNormalized(assetUrl('/assets/models/'), 'palm_tree.glb', 11.4),
+      loadNormalized(assetUrl('/assets/models/'), 'coconut_palm.glb', 12.6),
+      loadNormalized(assetUrl('/assets/models/street_lamp_02/'), 'street_lamp_02.gltf', 0.92),
+      loadNormalized(assetUrl('/assets/models/modular_street_seating/'), 'modular_street_seating.gltf', 0.85, ['connector_', 'seat_bench', 'legs_single', 'arm_rest_02']),
+      loadNormalized(assetUrl('/assets/models/fire_hydrant/'), 'fire_hydrant.gltf', 0.88, ['_aged']),
+      loadNormalized(assetUrl('/assets/models/metal_trash_can/'), 'metal_trash_can.gltf', 0.95, ['_rust']),
+      loadNormalized(assetUrl('/assets/models/planter_box_01/'), 'planter_box_01.gltf', 0.62),
+      loadNormalized(assetUrl('/assets/models/fern_02/'), 'fern_02.gltf', 0.72),
+    ]);
+  }
 
   for (const p of [palmA, palmB]) {
     if (!p) continue;
@@ -1850,7 +1888,7 @@ export async function buildCoastalWorld(
     li++;
   }
 
-  mirrorTexture.renderList = mirrorIncludeMeshes;
+  if (mirrorTexture) mirrorTexture.renderList = mirrorIncludeMeshes;
 
   const applyEnvironment = (preset: EnvPreset, carMeshes: Mesh[]) => {
     const sunD = new Vector3(...preset.sunDir).normalize();
@@ -1911,8 +1949,9 @@ export async function buildCoastalWorld(
   let gfxStreamScale = 1.0;
 
   const syncMirrorState = () => {
-    const active = gfxReflectionsEnabled && lastWetAlpha > 0.01;
+    const active = Boolean(mirrorTexture) && gfxReflectionsEnabled && lastWetAlpha > 0.01;
     wetOverlayMesh.setEnabled(active);
+    if (!mirrorTexture) return;
     if (active) {
       const combined = [...mirrorIncludeMeshes];
       for (const cm of lastCarMeshes) {
@@ -1941,7 +1980,7 @@ export async function buildCoastalWorld(
     gfxMirrorRefresh = cfg.mirrorRefreshRate;
     gfxStreamScale = cfg.streamRadiusScale;
 
-    if (cfg.mirrorSize > 0 && mirrorTexture.getSize().width !== cfg.mirrorSize) {
+    if (mirrorTexture && cfg.mirrorSize > 0 && mirrorTexture.getSize().width !== cfg.mirrorSize) {
       try {
         mirrorTexture.resize(cfg.mirrorSize);
       } catch {
